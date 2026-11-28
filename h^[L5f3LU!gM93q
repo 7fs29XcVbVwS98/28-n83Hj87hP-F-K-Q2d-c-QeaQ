@@ -57,7 +57,7 @@ do --// UI Source
         SetFlags = { },
 
         ThemingStuff = { },
-        ThemeMap = { },
+        ThemeMap = setmetatable({ }, { __mode = "k" }),
 
         OpenFrames = { },
 
@@ -213,20 +213,43 @@ do --// UI Source
             })
         end
 
+        local CachedTweenInfo = nil
+        local CachedAnimKey = ""
+        local OriginalTransparencies = setmetatable({ }, { __mode = "k" })
+
+        local function GetDefaultTweenInfo()
+            local Key = Library.Animation.Time .. "|" .. Library.Animation.Style .. "|" .. Library.Animation.Direction
+            if Key ~= CachedAnimKey or not CachedTweenInfo then
+                CachedAnimKey = Key
+                CachedTweenInfo = TweenInfo.new(
+                    Library.Animation.Time,
+                    Enum.EasingStyle[Library.Animation.Style],
+                    Enum.EasingDirection[Library.Animation.Direction]
+                )
+            end
+            return CachedTweenInfo
+        end
+
         Library.Exit = function(Self)
             for _, Connection in Library.Connections do
-                Connection:Disconnect()
+                if Connection.Connected then
+                    Connection:Disconnect()
+                end
             end
+            table.clear(Library.Connections)
 
             for _, Thread in Library.Threads do
-                coroutine.close(Thread)
+                if coroutine.status(Thread) ~= "dead" then
+                    pcall(task.cancel, Thread)
+                end
             end
+            table.clear(Library.Threads)
 
-            if Self.Holder then
+            if Self.Holder and Self.Holder.Instance then
                 Self.Holder.Instance:Destroy()
             end
 
-            if Self.UnusedHolder then
+            if Self.UnusedHolder and Self.UnusedHolder.Instance then
                 Self.UnusedHolder.Instance:Destroy()
             end
 
@@ -261,12 +284,7 @@ do --// UI Source
         end
 
         Library.Thread = function(Self, Function)
-            local NewThread = coroutine.create(Function)
-
-            coroutine.wrap(function()
-                coroutine.resume(NewThread)
-            end)()
-
+            local NewThread = task.spawn(Function)
             table.insert(Library.Threads, NewThread)
             return NewThread
         end
@@ -274,21 +292,15 @@ do --// UI Source
         Library.Connect = function(Self, Signal, Callback)
             local Connection
 
-            if Self.Instance then
-                if Self.Instance[Signal] then
-                    if IsMobile and Signal == "MouseButton1Down" then
-                        Connection = Self.Instance.InputBegan:Connect(function(Input)
-                            if Input.UserInputType == Enum.UserInputType.Touch or Input.UserInputType == Enum.UserInputType.MouseButton1 then
-                                Callback(Input)
-                            end
-                        end)
-
-                        return
-                    end
-
-                    Connection = Self.Instance[Signal]:Connect(Callback)
+            if Self.Instance and typeof(Signal) == "string" then
+                if IsMobile and Signal == "MouseButton1Down" then
+                    Connection = Self.Instance.InputBegan:Connect(function(Input)
+                        if Input.UserInputType == Enum.UserInputType.Touch or Input.UserInputType == Enum.UserInputType.MouseButton1 then
+                            Callback(Input)
+                        end
+                    end)
                 else
-                    Connection = Signal:Connect(Callback)
+                    Connection = Self.Instance[Signal]:Connect(Callback)
                 end
             else
                 Connection = Signal:Connect(Callback)
@@ -300,19 +312,17 @@ do --// UI Source
 
         Library.Tween = function(Self, Properties, Info, IsRawItem)
             local Object = Self.Instance or IsRawItem
-            Info = Info or TweenInfo.new(Library.Animation.Time, Enum.EasingStyle[Library.Animation.Style], Enum.EasingDirection[Library.Animation.Direction])
-
             if not Object then
                 return
             end
 
+            Info = Info or GetDefaultTweenInfo()
             local NewTween = TweenService:Create(Object, Info, Properties)
             NewTween:Play()
 
-            if Object:IsA("TextLabel") then
+            if Object:IsA("TextLabel") and Properties.TextTransparency ~= nil then
                 local Stroke = Object:FindFirstChildOfClass("UIStroke")
-
-                if Stroke and Properties.TextTransparency then
+                if Stroke then
                     TweenService:Create(Stroke, Info, {
                         Transparency = Properties.TextTransparency
                     }):Play()
@@ -346,24 +356,36 @@ do --// UI Source
 
         Library.Fade = function(Self, Property, Visibility, IsRawItem)
             local Object = Self.Instance or IsRawItem
-
             if not Object then
                 return
             end
 
-            local OldTransparency = Object[Property]
-            Object[Property] = Visibility and 1 or OldTransparency
+            local Cache = OriginalTransparencies[Object]
+            if not Cache then
+                Cache = { }
+                OriginalTransparencies[Object] = Cache
+            end
+
+            if Cache[Property] == nil then
+                Cache[Property] = Object[Property]
+            end
+
+            local OldTransparency = Cache[Property]
+            if Visibility then
+                Object[Property] = 1
+            end
 
             local NewTween = Library:Tween({
                 [Property] = Visibility and OldTransparency or 1
             }, nil, Object)
 
-            Library:Connect(NewTween.Completed, function()
-                if not Visibility then
-                    task.wait()
-                    Object[Property] = OldTransparency
-                end
-            end)
+            if not Visibility and NewTween then
+                NewTween.Completed:Once(function()
+                    if Object and Object.Parent then
+                        Object[Property] = OldTransparency
+                    end
+                end)
+            end
 
             return NewTween
         end
@@ -373,32 +395,31 @@ do --// UI Source
                 Self.Instance.Visible = true
             end
 
-            local NewTween
-
+            local LastTween
             local Children = Self.Instance:GetDescendants()
             table.insert(Children, Self.Instance)
 
             for _, Child in Children do
                 local TransparencyProperty = Library:GetTweenProperty(Child)
-
                 if TransparencyProperty then
-                    if type(TransparencyProperty) == "table" then
-                        for _, Property in TransparencyProperty do
-                            NewTween = Library:Fade(Property, Visibility, Child)
-                        end
-                    else
-                        NewTween = Library:Fade(TransparencyProperty, Visibility, Child)
+                    for _, Property in TransparencyProperty do
+                        LastTween = Library:Fade(Property, Visibility, Child)
                     end
                 end
             end
 
-            Library:Connect(NewTween.Completed, function()
+            local function Finish()
                 if Callback and type(Callback) == "function" then
                     Callback()
                 end
-
                 Self.Instance.Visible = Visibility
-            end)
+            end
+
+            if LastTween then
+                LastTween.Completed:Once(Finish)
+            else
+                Finish()
+            end
         end
 
         Library.MakeDraggable = function(Self)
@@ -559,8 +580,11 @@ do --// UI Source
                 end
             end)
 
-            Library:Connect(RunService.RenderStepped, function()
+            Library:Connect(UserInputService.InputChanged, function(Input)
                 if not Resizing or not CurrentSide then
+                    return
+                end
+                if Input.UserInputType ~= Enum.UserInputType.MouseMovement and Input.UserInputType ~= Enum.UserInputType.Touch then
                     return
                 end
 
@@ -596,8 +620,8 @@ do --// UI Source
                     h = Minimum.Y
                 end
 
-                Self:Tween({Position = UDim2.fromOffset(x, y)}, TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out))
-                Self:Tween({Size = UDim2.fromOffset(w, h)}, TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out))
+                Gui.Position = UDim2.fromOffset(x, y)
+                Gui.Size = UDim2.fromOffset(w, h)
             end)
         end
 
@@ -743,12 +767,17 @@ do --// UI Source
         Library.ChangeTheme = function(Self, Theme, Color)
             Library.Theme[Theme] = Color
 
-            for _, Item in Library.ThemingStuff do
-                for Property, Value in Item.Properties do
-                    if type(Value) == "string" and Value == Theme then
-                        Item.Item[Property] = Color
-                    elseif type(Value) == "function" then
-                        Item.Item[Property] = Value()
+            for Index = #Library.ThemingStuff, 1, -1 do
+                local Item = Library.ThemingStuff[Index]
+                if not Item.Item or not Item.Item.Parent then
+                    table.remove(Library.ThemingStuff, Index)
+                else
+                    for Property, Value in Item.Properties do
+                        if type(Value) == "string" and Value == Theme then
+                            Item.Item[Property] = Color
+                        elseif type(Value) == "function" then
+                            Item.Item[Property] = Value()
+                        end
                     end
                 end
             end
@@ -3069,13 +3098,6 @@ do --// UI Source
                 }
 
                 local Items = { } do
-                    if IsMobile then
-                        Library:Create("UIScale", {
-                            Parent = Items["MainFrame"],
-                            Scale = 0.67 -- funyn
-                        })
-                    end
-
                     Items["MainFrame"] = Library:Create("Frame", {
                         Name = "\0",
                         Parent = Library.Holder.Instance,
@@ -3085,6 +3107,13 @@ do --// UI Source
                         BorderSizePixel = 0,
                         BackgroundColor3 = Library.Theme["Background"]
                     }):AddToTheme({BackgroundColor3 = 'Background'})
+
+                    if IsMobile then
+                        Library:Create("UIScale", {
+                            Parent = Items["MainFrame"].Instance,
+                            Scale = 0.67
+                        })
+                    end
 
                     Items["MainFrame"]:MakeDraggable()
                     Items["MainFrame"]:MakeResizeable(Vector2.new(Items["MainFrame"].Instance.AbsoluteSize.X, Items["MainFrame"].Instance.AbsoluteSize.Y))
@@ -3313,6 +3342,361 @@ do --// UI Source
                 Window:Center()
                 return setmetatable(Window, Library)
             end
+
+            Library.ESPPreview = function(Self, Params)
+                Params = Params or { }
+
+                local IsDocked = Self and Self.Items and Self.Items["MainFrame"] ~= nil
+                local ParentFrame = IsDocked and Self.Items["MainFrame"].Instance or Library.Holder.Instance
+
+                local Preview = {
+                    Name = Params.Name or Params.name or 'esp<font color="rgb(126, 192, 255)"> preview</font>',
+                    State = {
+                        Box = Params.Box ~= false,
+                        BoxColor = Params.BoxColor or Library.Theme["Accent"],
+                        Chams = Params.Chams or false,
+                        ChamsColor = Params.ChamsColor or Library.Theme["Accent"],
+                        ChamsTransparency = Params.ChamsTransparency or 0.65,
+                        Name = Params.ShowName ~= false,
+                        NameText = Params.NameText or "Player",
+                        NameColor = Params.NameColor or Library.Theme["Text"],
+                        HealthBar = Params.HealthBar ~= false,
+                        Health = Params.Health or 85,
+                        HealthColor = Params.HealthColor or Color3.fromRGB(90, 220, 110),
+                        Weapon = Params.Weapon ~= false,
+                        WeaponText = Params.WeaponText or "AK-47",
+                        Distance = Params.Distance ~= false,
+                        DistanceText = Params.DistanceText or "42 st",
+                        Flags = Params.Flags ~= false,
+                        FlagsText = Params.FlagsText or "HK\nZOOM",
+                    },
+                    Items = { }
+                }
+
+                local Items = { } do
+                    Items["ESPPreview"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = ParentFrame,
+                        Position = IsDocked and UDim2.new(1, 12, 0, 0) or (Params.Position or UDim2.new(0.72, 0, 0.5, -145)),
+                        Size = Params.Size or UDim2.new(0, 210, 0, 290),
+                        BorderSizePixel = 0,
+                        BackgroundColor3 = Library.Theme["Background"]
+                    }):AddToTheme({BackgroundColor3 = 'Background'})
+
+                    if not IsDocked then
+                        Items["ESPPreview"]:MakeDraggable()
+                    end
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["ESPPreview"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Library.Theme["Outline 1"]
+                    }):AddToTheme({Color = 'Outline 1'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["ESPPreview"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Library.Theme["Outline 3"],
+                        BorderOffset = UDim.new(0, 1)
+                    }):AddToTheme({Color = 'Outline 3'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["ESPPreview"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Library.Theme["Outline 2"],
+                        BorderOffset = UDim.new(0, 2)
+                    }):AddToTheme({Color = 'Outline 2'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["ESPPreview"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Library.Theme["Outline 4"],
+                        BorderOffset = UDim.new(0, 3)
+                    }):AddToTheme({Color = 'Outline 4'})
+
+                    Items["Title"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["ESPPreview"].Instance,
+                        AnchorPoint = Vector2.new(0, 1),
+                        BorderSizePixel = 0,
+                        Position = UDim2.new(0, -2, 0, 0),
+                        Size = UDim2.new(0, 0, 0, 21),
+                        ZIndex = -1,
+                        AutomaticSize = Enum.AutomaticSize.X,
+                        BackgroundColor3 = Library.Theme["Inline"]
+                    }):AddToTheme({BackgroundColor3 = 'Inline'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["Title"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Library.Theme["Outline 1"]
+                    }):AddToTheme({Color = 'Outline 1'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["Title"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Library.Theme["Outline 3"],
+                        BorderOffset = UDim.new(0, 1)
+                    }):AddToTheme({Color = 'Outline 3'})
+
+                    Library:Create("UIPadding", {
+                        Name = "\0",
+                        Parent = Items["Title"].Instance,
+                        PaddingRight = UDim.new(0, 8),
+                        PaddingLeft = UDim.new(0, 8)
+                    })
+
+                    Items["TitleText"] = Library:Create("TextLabel", {
+                        Name = "\0",
+                        FontFace = Library.BoldFont,
+                        TextSize = Library.FontSize,
+                        Parent = Items["Title"].Instance,
+                        RichText = true,
+                        TextColor3 = Library.Theme["Text"],
+                        Text = Preview.Name,
+                        Size = UDim2.new(0, 0, 0, 15),
+                        AnchorPoint = Vector2.new(0, 0.5),
+                        BorderSizePixel = 0,
+                        BackgroundTransparency = 1,
+                        Position = UDim2.new(0, 0, 0.5, -2),
+                        AutomaticSize = Enum.AutomaticSize.X
+                    }):AddToTheme({TextColor3 = 'Text'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["TitleText"].Instance
+                    })
+
+                    Items["Canvas"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["ESPPreview"].Instance,
+                        Position = UDim2.new(0, 8, 0, 8),
+                        Size = UDim2.new(1, -16, 1, -16),
+                        BorderSizePixel = 0,
+                        BackgroundColor3 = Library.Theme["Content"]
+                    }):AddToTheme({BackgroundColor3 = 'Content'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["Canvas"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Library.Theme["Outline 1"]
+                    }):AddToTheme({Color = 'Outline 1'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["Canvas"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Library.Theme["Outline 3"],
+                        BorderOffset = UDim.new(0, 1)
+                    }):AddToTheme({Color = 'Outline 3'})
+
+                    Items["Box"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Canvas"].Instance,
+                        AnchorPoint = Vector2.new(0.5, 0.5),
+                        Position = UDim2.new(0.5, 0, 0.5, 0),
+                        Size = UDim2.new(0, 96, 0, 164),
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0
+                    })
+
+                    Items["BoxStroke"] = Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["Box"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Preview.State.BoxColor,
+                        Thickness = 1,
+                        Enabled = Preview.State.Box
+                    })
+
+                    Items["Chams"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Box"].Instance,
+                        Position = UDim2.new(0, 14, 0, 10),
+                        Size = UDim2.new(1, -28, 1, -20),
+                        BackgroundColor3 = Preview.State.ChamsColor,
+                        BackgroundTransparency = Preview.State.ChamsTransparency,
+                        BorderSizePixel = 0,
+                        Visible = Preview.State.Chams
+                    })
+
+                    Items["NameLabel"] = Library:Create("TextLabel", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize,
+                        Parent = Items["Box"].Instance,
+                        AnchorPoint = Vector2.new(0.5, 1),
+                        Position = UDim2.new(0.5, 0, 0, -4),
+                        Size = UDim2.new(0, 140, 0, 14),
+                        BackgroundTransparency = 1,
+                        Text = Preview.State.NameText,
+                        TextColor3 = Preview.State.NameColor,
+                        Visible = Preview.State.Name
+                    })
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["NameLabel"].Instance
+                    })
+
+                    Items["HealthBg"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Box"].Instance,
+                        AnchorPoint = Vector2.new(1, 0),
+                        Position = UDim2.new(0, -5, 0, 0),
+                        Size = UDim2.new(0, 3, 1, 0),
+                        BorderSizePixel = 0,
+                        BackgroundColor3 = Library.Theme["Outline 4"],
+                        Visible = Preview.State.HealthBar
+                    }):AddToTheme({BackgroundColor3 = 'Outline 4'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["HealthBg"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Library.Theme["Outline 4"]
+                    }):AddToTheme({Color = 'Outline 4'})
+
+                    Items["HealthFill"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["HealthBg"].Instance,
+                        AnchorPoint = Vector2.new(0, 1),
+                        Position = UDim2.new(0, 0, 1, 0),
+                        Size = UDim2.new(1, 0, math.clamp(Preview.State.Health / 100, 0, 1), 0),
+                        BorderSizePixel = 0,
+                        BackgroundColor3 = Preview.State.HealthColor
+                    })
+
+                    Items["WeaponLabel"] = Library:Create("TextLabel", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize,
+                        Parent = Items["Box"].Instance,
+                        AnchorPoint = Vector2.new(0.5, 0),
+                        Position = UDim2.new(0.5, 0, 1, 4),
+                        Size = UDim2.new(0, 140, 0, 13),
+                        BackgroundTransparency = 1,
+                        Text = Preview.State.WeaponText,
+                        TextColor3 = Library.Theme["Text"],
+                        Visible = Preview.State.Weapon
+                    }):AddToTheme({TextColor3 = 'Text'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["WeaponLabel"].Instance
+                    })
+
+                    Items["DistanceLabel"] = Library:Create("TextLabel", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize,
+                        Parent = Items["Box"].Instance,
+                        AnchorPoint = Vector2.new(0.5, 0),
+                        Position = UDim2.new(0.5, 0, 1, 17),
+                        Size = UDim2.new(0, 140, 0, 13),
+                        BackgroundTransparency = 1,
+                        Text = Preview.State.DistanceText,
+                        TextColor3 = Library.Theme["Inactive Text"],
+                        Visible = Preview.State.Distance
+                    }):AddToTheme({TextColor3 = 'Inactive Text'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["DistanceLabel"].Instance
+                    })
+
+                    Items["FlagsLabel"] = Library:Create("TextLabel", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize - 1,
+                        Parent = Items["Box"].Instance,
+                        Position = UDim2.new(1, 6, 0, 0),
+                        Size = UDim2.new(0, 46, 0, 50),
+                        BackgroundTransparency = 1,
+                        Text = Preview.State.FlagsText,
+                        TextColor3 = Library.Theme["Text"],
+                        TextXAlignment = Enum.TextXAlignment.Left,
+                        TextYAlignment = Enum.TextYAlignment.Top,
+                        Visible = Preview.State.Flags
+                    }):AddToTheme({TextColor3 = 'Text'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["FlagsLabel"].Instance
+                    })
+
+                    Preview.Items = Items
+                end
+
+                function Preview:SetEnabled(Element, Value)
+                    Preview.State[Element] = Value
+                    if Element == "Box" then
+                        Items["BoxStroke"].Instance.Enabled = Value
+                    elseif Element == "Chams" then
+                        Items["Chams"].Instance.Visible = Value
+                    elseif Element == "Name" then
+                        Items["NameLabel"].Instance.Visible = Value
+                    elseif Element == "HealthBar" then
+                        Items["HealthBg"].Instance.Visible = Value
+                    elseif Element == "Weapon" then
+                        Items["WeaponLabel"].Instance.Visible = Value
+                    elseif Element == "Distance" then
+                        Items["DistanceLabel"].Instance.Visible = Value
+                    elseif Element == "Flags" then
+                        Items["FlagsLabel"].Instance.Visible = Value
+                    end
+                end
+
+                function Preview:SetColor(Element, Color, Alpha)
+                    if Element == "Box" then
+                        Preview.State.BoxColor = Color
+                        Items["BoxStroke"].Instance.Color = Color
+                    elseif Element == "Chams" then
+                        Preview.State.ChamsColor = Color
+                        Items["Chams"].Instance.BackgroundColor3 = Color
+                        if Alpha ~= nil then
+                            Preview.State.ChamsTransparency = 1 - Alpha
+                            Items["Chams"].Instance.BackgroundTransparency = 1 - Alpha
+                        end
+                    elseif Element == "Name" then
+                        Preview.State.NameColor = Color
+                        Items["NameLabel"].Instance.TextColor3 = Color
+                    elseif Element == "HealthBar" then
+                        Preview.State.HealthColor = Color
+                        Items["HealthFill"].Instance.BackgroundColor3 = Color
+                    end
+                end
+
+                function Preview:SetHealth(Percent)
+                    Percent = math.clamp(Percent, 0, 100)
+                    Preview.State.Health = Percent
+                    Items["HealthFill"]:Tween({Size = UDim2.new(1, 0, Percent / 100, 0)})
+                end
+
+                function Preview:SetVisibility(Bool)
+                    Items["ESPPreview"].Instance.Visible = Bool
+                end
+
+                return setmetatable(Preview, Library)
+            end
+
 
             Library.Page = function(Self, Params)
                 Params = Params or { }
@@ -5206,7 +5590,7 @@ do --// UI Source
                 end
 
                 function Textbox:SetText(Text)
-                    Items["Text"].Instance.Text = tostring(Text)
+                    Items["Input"].Instance.Text = tostring(Text)
                 end
 
                 function Textbox:Set(Value)
