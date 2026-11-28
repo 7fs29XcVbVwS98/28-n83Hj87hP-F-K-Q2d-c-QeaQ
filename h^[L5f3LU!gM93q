@@ -45,6 +45,7 @@ do
     local TweenInfo_new = TweenInfo.new
 
     Library = {
+        Version = "v12",
         Flags = { },
         MenuKeybind = tostring(Enum.KeyCode.X),
 
@@ -6250,7 +6251,7 @@ do
 
             Library.StartProtection = function(Self, Options)
                 if not Library or Library.ProtectionActive then
-                    return
+                    return true
                 end
                 Library.ProtectionActive = true
                 Options = Options or { }
@@ -6282,6 +6283,40 @@ do
                 local GetGC = getgc
                 local GetGenv = getgenv
 
+                local BuiltinCBlacklist = { }
+                local function BlacklistFn(Fn)
+                    if type(Fn) == "function" then
+                        BuiltinCBlacklist[Fn] = true
+                    end
+                end
+                local function BlacklistLib(Tbl)
+                    if type(Tbl) == "table" then
+                        for _, V in pairs(Tbl) do
+                            if type(V) == "function" then
+                                BuiltinCBlacklist[V] = true
+                            end
+                        end
+                    end
+                end
+                for _, Fn in ipairs({
+                    pcall, xpcall, tostring, tonumber, type, typeof, error, assert,
+                    warn, print, pairs, ipairs, next, select, rawget, rawset,
+                    rawequal, rawlen, getmetatable, setmetatable, unpack,
+                    GetNamecall, IsLClosure, IsCClosure, NewCClosure, CloneFn,
+                    HookFn, HookMM, GetRawMT, SetReadOnly, GetGC, GetGenv,
+                    GetUpvalues, GetUpvalue, GetOrigFn
+                }) do
+                    BlacklistFn(Fn)
+                end
+                BlacklistLib(table)
+                BlacklistLib(string)
+                BlacklistLib(math)
+                BlacklistLib(task)
+                BlacklistLib(debug)
+                BlacklistLib(coroutine)
+                BlacklistLib(bit32)
+                BlacklistLib(utf8)
+
                 local RealHookFunction = nil
                 if HookFn then
                     local okC, cloned = pcall(function() return CloneFn and CloneFn(HookFn) or HookFn end)
@@ -6295,6 +6330,7 @@ do
                 end
 
                 local Originals = { }
+                local InstalledNcHandler = false
                 local HTTP_METHODS = {
                     HttpGet = true,
                     HttpPost = true,
@@ -6337,7 +6373,7 @@ do
 
                 local function DeepCollect(Fn, Visited, Depth)
                     local Found = { }
-                    if Depth > 6 or not Fn or type(Fn) ~= "function" then
+                    if Depth > 5 or not Fn or type(Fn) ~= "function" then
                         return Found
                     end
                     if Visited[Fn] then
@@ -6347,13 +6383,15 @@ do
 
                     local function Process(Val)
                         if type(Val) == "function" then
-                            Found[Val] = true
-                            for F in pairs(DeepCollect(Val, Visited, Depth + 1)) do
-                                Found[F] = true
+                            if not BuiltinCBlacklist[Val] then
+                                Found[Val] = true
+                                for F in pairs(DeepCollect(Val, Visited, Depth + 1)) do
+                                    Found[F] = true
+                                end
                             end
-                        elseif type(Val) == "table" and Depth < 4 then
+                        elseif type(Val) == "table" and Depth < 3 then
                             for _, TV in pairs(Val) do
-                                if type(TV) == "function" then
+                                if type(TV) == "function" and not BuiltinCBlacklist[TV] then
                                     Found[TV] = true
                                     for F in pairs(DeepCollect(TV, Visited, Depth + 2)) do
                                         Found[F] = true
@@ -6376,7 +6414,7 @@ do
 
                     if GetUpvalue then
                         pcall(function()
-                            for i = 1, 50 do
+                            for i = 1, 40 do
                                 local A, B = GetUpvalue(Fn, i)
                                 if A == nil and B == nil then break end
                                 Process(A)
@@ -6387,7 +6425,7 @@ do
 
                     if debug and debug.getupvalue then
                         pcall(function()
-                            for i = 1, 50 do
+                            for i = 1, 40 do
                                 local Name, Val = debug.getupvalue(Fn, i)
                                 if not Name then break end
                                 Process(Val)
@@ -6427,12 +6465,9 @@ do
                         return nil, false
                     end
 
-                    local Hooked = false
-
                     if GetOrigFn then
                         local okR, Restored = pcall(GetOrigFn, Fn)
-                        if okR and type(Restored) == "function" and Restored ~= Fn and IsNativeC(Restored) then
-                            Hooked = true
+                        if okR and type(Restored) == "function" and Restored ~= Fn and not BuiltinCBlacklist[Restored] and IsNativeC(Restored) then
                             if RealHookFunction then
                                 pcall(RealHookFunction, Fn, Restored)
                             end
@@ -6447,22 +6482,22 @@ do
                             if IsLClosure and IsLClosure(Prev) then
                                 local AllFns = DeepCollect(Prev, { }, 0)
                                 for F in pairs(AllFns) do
-                                    if IsNativeC(F) then
+                                    if not BuiltinCBlacklist[F] and IsNativeC(F) then
                                         pcall(RealHookFunction, Fn, F)
                                         return F, true
                                     end
                                 end
                                 pcall(RealHookFunction, Fn, Prev)
-                                return Prev, Hooked
+                                return Prev, false
                             end
                             pcall(RealHookFunction, Fn, Prev)
-                            return Prev, Hooked
+                            return Prev, false
                         else
                             pcall(RealHookFunction, Fn, Fn)
                         end
                     end
 
-                    return Fn, Hooked
+                    return Fn, false
                 end
 
                 local function SnapshotGetter(Getter)
@@ -6719,14 +6754,14 @@ do
                         local okPrev, PrevNc = pcall(RealHookMetamethod, game, "__namecall", NcDummy)
                         if okPrev and type(PrevNc) == "function" then
                             if IsLClosure and IsLClosure(PrevNc) then
-                                if not StartupSpyDetail then
-                                    StartupSpyCat = "RemoteSpy"
-                                    StartupSpyDetail = "recovered:__namecall"
-                                end
                                 local AllFns = DeepCollect(PrevNc, { }, 0)
                                 for F in pairs(AllFns) do
-                                    if IsNativeC(F) then
+                                    if not BuiltinCBlacklist[F] and IsNativeC(F) then
                                         OriginalNc = F
+                                        if not StartupSpyDetail then
+                                            StartupSpyCat = "RemoteSpy"
+                                            StartupSpyDetail = "recovered:__namecall"
+                                        end
                                         break
                                     end
                                 end
@@ -6751,13 +6786,17 @@ do
                                 end
                                 return OriginalNc(self, ...)
                             end)
-                            pcall(RealHookMetamethod, game, "__namecall", NcHandler)
+                            local okInstall = pcall(RealHookMetamethod, game, "__namecall", NcHandler)
+                            if okInstall then
+                                InstalledNcHandler = true
+                            end
                             if GetRawMT and SetReadOnly then
                                 pcall(function()
                                     local mt = GetRawMT(game)
                                     SetReadOnly(mt, false)
                                     mt.__namecall = NcHandler
                                     SetReadOnly(mt, true)
+                                    InstalledNcHandler = true
                                 end)
                             end
                         end
@@ -6863,17 +6902,17 @@ do
                 local function CheckHooks()
                     if Triggered then return end
 
-                    CheckSnapshot(FireSnap, function() return DummyEvent.FireServer end, true, "RemoteSpy", "FireServer")
+                    CheckSnapshot(FireSnap, function() return DummyEvent.FireServer end, false, "RemoteSpy", "FireServer")
                     if Triggered then return end
 
-                    CheckSnapshot(InvokeSnap, function() return DummyFunc.InvokeServer end, true, "RemoteSpy", "InvokeServer")
+                    CheckSnapshot(InvokeSnap, function() return DummyFunc.InvokeServer end, false, "RemoteSpy", "InvokeServer")
                     if Triggered then return end
 
                     if NamecallSnap and GetRawMT then
                         CheckSnapshot(NamecallSnap, function()
                             local mt = GetRawMT(game)
                             return type(mt) == "table" and mt.__namecall or nil
-                        end, true, "RemoteSpy", "__namecall")
+                        end, not InstalledNcHandler, "RemoteSpy", "__namecall")
                         if Triggered then return end
                     end
 
@@ -6975,7 +7014,7 @@ do
 
                 if StartupSpyDetail then
                     HandleDetection(StartupSpyCat, StartupSpyDetail)
-                    if Triggered or not Library then return end
+                    if Triggered or not Library then return false end
                 end
 
                 local Containers = { CoreGui }
@@ -6989,17 +7028,17 @@ do
                 end
 
                 for c = 1, #Containers do
-                    if Triggered or not Library then return end
+                    if Triggered or not Library then return false end
                     local Container = Containers[c]
                     local okCh, Children = pcall(function() return Container:GetChildren() end)
                     if okCh and Children then
                         for i = 1, #Children do
-                            if Triggered or not Library then return end
+                            if Triggered or not Library then return false end
                             InspectGui(Children[i])
                         end
                     end
 
-                    if Triggered or not Library then return end
+                    if Triggered or not Library then return false end
                     pcall(function()
                         Library:Connect(Container.ChildAdded, function(Child)
                             if Triggered or not Library or Library.WhitelistedGuis[Child] or NativeCoreGuis[Child.Name] then
@@ -7016,10 +7055,10 @@ do
                 end
 
                 CheckHooks()
-                if Triggered or not Library then return end
+                if Triggered or not Library then return false end
 
                 CheckGlobals()
-                if Triggered or not Library then return end
+                if Triggered or not Library then return false end
 
                 Library:Thread(function()
                     while not Triggered and Library and Library.ProtectionActive do
@@ -7030,6 +7069,8 @@ do
                         CheckGlobals()
                     end
                 end)
+
+                return true
             end
 
             Library.InitWindow = function(Self)
