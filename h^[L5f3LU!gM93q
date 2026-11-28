@@ -3346,11 +3346,14 @@ do --// UI Source
             Library.ESPPreview = function(Self, Params)
                 Params = Params or { }
 
+                local IsInSection = Self and Self.Items and Self.Items["Content"] ~= nil and Self.Items["MainFrame"] == nil
                 local IsDocked = Self and Self.Items and Self.Items["MainFrame"] ~= nil
-                local ParentFrame = IsDocked and Self.Items["MainFrame"].Instance or Library.Holder.Instance
+                local ParentFrame = IsInSection and Self.Items["Content"].Instance
+                    or (IsDocked and Self.Items["MainFrame"].Instance or Library.Holder.Instance)
 
                 local Preview = {
                     Name = Params.Name or Params.name or 'esp<font color="rgb(126, 192, 255)"> preview</font>',
+                    Height = Params.Height or Params.height or 250,
                     State = {
                         Box = Params.Box ~= false,
                         BoxColor = Params.BoxColor or Library.Theme["Accent"],
@@ -3374,143 +3377,179 @@ do --// UI Source
                 }
 
                 local Items = { } do
-                    Items["ESPPreview"] = Library:Create("Frame", {
-                        Name = "\0",
-                        Parent = ParentFrame,
-                        Position = IsDocked and UDim2.new(1, 12, 0, 0) or (Params.Position or UDim2.new(0.72, 0, 0.5, -145)),
-                        Size = Params.Size or UDim2.new(0, 210, 0, 290),
-                        BorderSizePixel = 0,
-                        BackgroundColor3 = Library.Theme["Background"]
-                    }):AddToTheme({BackgroundColor3 = 'Background'})
+                    if IsInSection then
+                        Items["ESPPreview"] = Library:Create("Frame", {
+                            Name = "\0",
+                            Parent = ParentFrame,
+                            Size = UDim2.new(1, 0, 0, Preview.Height),
+                            BorderSizePixel = 0,
+                            BackgroundTransparency = 1
+                        })
 
-                    if not IsDocked then
-                        Items["ESPPreview"]:MakeDraggable()
+                        Items["Canvas"] = Library:Create("Frame", {
+                            Name = "\0",
+                            Parent = Items["ESPPreview"].Instance,
+                            Position = UDim2.new(0, 2, 0, 2),
+                            Size = UDim2.new(1, -4, 1, -4),
+                            BorderSizePixel = 0,
+                            BackgroundColor3 = Library.Theme["Content"]
+                        }):AddToTheme({BackgroundColor3 = 'Content'})
+
+                        Library:Create("UIStroke", {
+                            Name = "\0",
+                            Parent = Items["Canvas"].Instance,
+                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                            LineJoinMode = Enum.LineJoinMode.Miter,
+                            Color = Library.Theme["Outline 1"]
+                        }):AddToTheme({Color = 'Outline 1'})
+
+                        Library:Create("UIStroke", {
+                            Name = "\0",
+                            Parent = Items["Canvas"].Instance,
+                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                            LineJoinMode = Enum.LineJoinMode.Miter,
+                            Color = Library.Theme["Outline 3"],
+                            BorderOffset = UDim.new(0, 1)
+                        }):AddToTheme({Color = 'Outline 3'})
+                    else
+                        Items["ESPPreview"] = Library:Create("Frame", {
+                            Name = "\0",
+                            Parent = ParentFrame,
+                            Position = IsDocked and UDim2.new(1, 12, 0, 0) or (Params.Position or UDim2.new(0.72, 0, 0.5, -145)),
+                            Size = Params.Size or UDim2.new(0, 210, 0, 290),
+                            BorderSizePixel = 0,
+                            BackgroundColor3 = Library.Theme["Background"]
+                        }):AddToTheme({BackgroundColor3 = 'Background'})
+
+                        if not IsDocked then
+                            Items["ESPPreview"]:MakeDraggable()
+                        end
+
+                        Library:Create("UIStroke", {
+                            Name = "\0",
+                            Parent = Items["ESPPreview"].Instance,
+                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                            LineJoinMode = Enum.LineJoinMode.Miter,
+                            Color = Library.Theme["Outline 1"]
+                        }):AddToTheme({Color = 'Outline 1'})
+
+                        Library:Create("UIStroke", {
+                            Name = "\0",
+                            Parent = Items["ESPPreview"].Instance,
+                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                            LineJoinMode = Enum.LineJoinMode.Miter,
+                            Color = Library.Theme["Outline 3"],
+                            BorderOffset = UDim.new(0, 1)
+                        }):AddToTheme({Color = 'Outline 3'})
+
+                        Library:Create("UIStroke", {
+                            Name = "\0",
+                            Parent = Items["ESPPreview"].Instance,
+                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                            LineJoinMode = Enum.LineJoinMode.Miter,
+                            Color = Library.Theme["Outline 2"],
+                            BorderOffset = UDim.new(0, 2)
+                        }):AddToTheme({Color = 'Outline 2'})
+
+                        Library:Create("UIStroke", {
+                            Name = "\0",
+                            Parent = Items["ESPPreview"].Instance,
+                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                            LineJoinMode = Enum.LineJoinMode.Miter,
+                            Color = Library.Theme["Outline 4"],
+                            BorderOffset = UDim.new(0, 3)
+                        }):AddToTheme({Color = 'Outline 4'})
+
+                        Items["Title"] = Library:Create("Frame", {
+                            Name = "\0",
+                            Parent = Items["ESPPreview"].Instance,
+                            AnchorPoint = Vector2.new(0, 1),
+                            BorderSizePixel = 0,
+                            Position = UDim2.new(0, -2, 0, 0),
+                            Size = UDim2.new(0, 0, 0, 21),
+                            ZIndex = -1,
+                            AutomaticSize = Enum.AutomaticSize.X,
+                            BackgroundColor3 = Library.Theme["Inline"]
+                        }):AddToTheme({BackgroundColor3 = 'Inline'})
+
+                        Library:Create("UIStroke", {
+                            Name = "\0",
+                            Parent = Items["Title"].Instance,
+                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                            LineJoinMode = Enum.LineJoinMode.Miter,
+                            Color = Library.Theme["Outline 1"]
+                        }):AddToTheme({Color = 'Outline 1'})
+
+                        Library:Create("UIStroke", {
+                            Name = "\0",
+                            Parent = Items["Title"].Instance,
+                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                            LineJoinMode = Enum.LineJoinMode.Miter,
+                            Color = Library.Theme["Outline 3"],
+                            BorderOffset = UDim.new(0, 1)
+                        }):AddToTheme({Color = 'Outline 3'})
+
+                        Library:Create("UIPadding", {
+                            Name = "\0",
+                            Parent = Items["Title"].Instance,
+                            PaddingRight = UDim.new(0, 8),
+                            PaddingLeft = UDim.new(0, 8)
+                        })
+
+                        Items["TitleText"] = Library:Create("TextLabel", {
+                            Name = "\0",
+                            FontFace = Library.BoldFont,
+                            TextSize = Library.FontSize,
+                            Parent = Items["Title"].Instance,
+                            RichText = true,
+                            TextColor3 = Library.Theme["Text"],
+                            Text = Preview.Name,
+                            Size = UDim2.new(0, 0, 0, 15),
+                            AnchorPoint = Vector2.new(0, 0.5),
+                            BorderSizePixel = 0,
+                            BackgroundTransparency = 1,
+                            Position = UDim2.new(0, 0, 0.5, -2),
+                            AutomaticSize = Enum.AutomaticSize.X
+                        }):AddToTheme({TextColor3 = 'Text'})
+
+                        Library:Create("UIStroke", {
+                            Name = "\0",
+                            Parent = Items["TitleText"].Instance
+                        })
+
+                        Items["Canvas"] = Library:Create("Frame", {
+                            Name = "\0",
+                            Parent = Items["ESPPreview"].Instance,
+                            Position = UDim2.new(0, 8, 0, 8),
+                            Size = UDim2.new(1, -16, 1, -16),
+                            BorderSizePixel = 0,
+                            BackgroundColor3 = Library.Theme["Content"]
+                        }):AddToTheme({BackgroundColor3 = 'Content'})
+
+                        Library:Create("UIStroke", {
+                            Name = "\0",
+                            Parent = Items["Canvas"].Instance,
+                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                            LineJoinMode = Enum.LineJoinMode.Miter,
+                            Color = Library.Theme["Outline 1"]
+                        }):AddToTheme({Color = 'Outline 1'})
+
+                        Library:Create("UIStroke", {
+                            Name = "\0",
+                            Parent = Items["Canvas"].Instance,
+                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                            LineJoinMode = Enum.LineJoinMode.Miter,
+                            Color = Library.Theme["Outline 3"],
+                            BorderOffset = UDim.new(0, 1)
+                        }):AddToTheme({Color = 'Outline 3'})
                     end
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["ESPPreview"].Instance,
-                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                        LineJoinMode = Enum.LineJoinMode.Miter,
-                        Color = Library.Theme["Outline 1"]
-                    }):AddToTheme({Color = 'Outline 1'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["ESPPreview"].Instance,
-                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                        LineJoinMode = Enum.LineJoinMode.Miter,
-                        Color = Library.Theme["Outline 3"],
-                        BorderOffset = UDim.new(0, 1)
-                    }):AddToTheme({Color = 'Outline 3'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["ESPPreview"].Instance,
-                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                        LineJoinMode = Enum.LineJoinMode.Miter,
-                        Color = Library.Theme["Outline 2"],
-                        BorderOffset = UDim.new(0, 2)
-                    }):AddToTheme({Color = 'Outline 2'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["ESPPreview"].Instance,
-                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                        LineJoinMode = Enum.LineJoinMode.Miter,
-                        Color = Library.Theme["Outline 4"],
-                        BorderOffset = UDim.new(0, 3)
-                    }):AddToTheme({Color = 'Outline 4'})
-
-                    Items["Title"] = Library:Create("Frame", {
-                        Name = "\0",
-                        Parent = Items["ESPPreview"].Instance,
-                        AnchorPoint = Vector2.new(0, 1),
-                        BorderSizePixel = 0,
-                        Position = UDim2.new(0, -2, 0, 0),
-                        Size = UDim2.new(0, 0, 0, 21),
-                        ZIndex = -1,
-                        AutomaticSize = Enum.AutomaticSize.X,
-                        BackgroundColor3 = Library.Theme["Inline"]
-                    }):AddToTheme({BackgroundColor3 = 'Inline'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["Title"].Instance,
-                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                        LineJoinMode = Enum.LineJoinMode.Miter,
-                        Color = Library.Theme["Outline 1"]
-                    }):AddToTheme({Color = 'Outline 1'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["Title"].Instance,
-                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                        LineJoinMode = Enum.LineJoinMode.Miter,
-                        Color = Library.Theme["Outline 3"],
-                        BorderOffset = UDim.new(0, 1)
-                    }):AddToTheme({Color = 'Outline 3'})
-
-                    Library:Create("UIPadding", {
-                        Name = "\0",
-                        Parent = Items["Title"].Instance,
-                        PaddingRight = UDim.new(0, 8),
-                        PaddingLeft = UDim.new(0, 8)
-                    })
-
-                    Items["TitleText"] = Library:Create("TextLabel", {
-                        Name = "\0",
-                        FontFace = Library.BoldFont,
-                        TextSize = Library.FontSize,
-                        Parent = Items["Title"].Instance,
-                        RichText = true,
-                        TextColor3 = Library.Theme["Text"],
-                        Text = Preview.Name,
-                        Size = UDim2.new(0, 0, 0, 15),
-                        AnchorPoint = Vector2.new(0, 0.5),
-                        BorderSizePixel = 0,
-                        BackgroundTransparency = 1,
-                        Position = UDim2.new(0, 0, 0.5, -2),
-                        AutomaticSize = Enum.AutomaticSize.X
-                    }):AddToTheme({TextColor3 = 'Text'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["TitleText"].Instance
-                    })
-
-                    Items["Canvas"] = Library:Create("Frame", {
-                        Name = "\0",
-                        Parent = Items["ESPPreview"].Instance,
-                        Position = UDim2.new(0, 8, 0, 8),
-                        Size = UDim2.new(1, -16, 1, -16),
-                        BorderSizePixel = 0,
-                        BackgroundColor3 = Library.Theme["Content"]
-                    }):AddToTheme({BackgroundColor3 = 'Content'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["Canvas"].Instance,
-                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                        LineJoinMode = Enum.LineJoinMode.Miter,
-                        Color = Library.Theme["Outline 1"]
-                    }):AddToTheme({Color = 'Outline 1'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["Canvas"].Instance,
-                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                        LineJoinMode = Enum.LineJoinMode.Miter,
-                        Color = Library.Theme["Outline 3"],
-                        BorderOffset = UDim.new(0, 1)
-                    }):AddToTheme({Color = 'Outline 3'})
 
                     Items["Box"] = Library:Create("Frame", {
                         Name = "\0",
                         Parent = Items["Canvas"].Instance,
                         AnchorPoint = Vector2.new(0.5, 0.5),
                         Position = UDim2.new(0.5, 0, 0.5, 0),
-                        Size = UDim2.new(0, 96, 0, 164),
+                        Size = UDim2.new(0, 90, 0, 154),
                         BackgroundTransparency = 1,
                         BorderSizePixel = 0
                     })
@@ -3696,7 +3735,6 @@ do --// UI Source
 
                 return setmetatable(Preview, Library)
             end
-
 
             Library.Page = function(Self, Params)
                 Params = Params or { }
