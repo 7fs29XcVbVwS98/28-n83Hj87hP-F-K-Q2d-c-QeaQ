@@ -1,13 +1,11 @@
-do --// UI Source
+do
     if getgenv().Library and getgenv().Library.Exit then
         getgenv().Library:Exit()
     end
 
-    -- Anti-detection & executor compatibility layer
     local cloneref = cloneref or function(Object) return Object end
     local protect_gui = (syn and syn.protect_gui) or protect_gui or function() end
 
-    --#region Services (all cloneref'd to avoid game:GetService / identity detection)
     local Players = cloneref(game:GetService("Players"))
     local UserInputService = cloneref(game:GetService("UserInputService"))
     local RunService = cloneref(game:GetService("RunService"))
@@ -15,16 +13,13 @@ do --// UI Source
     local TweenService = cloneref(game:GetService("TweenService"))
     local GuiService = cloneref(game:GetService("GuiService"))
     local CoreGui = cloneref(game:GetService("CoreGui"))
-    --#endregion
 
     local gethui = gethui or function() return CoreGui end
 
-    --#region Variables
     local LocalPlayer = cloneref(Players.LocalPlayer)
     local IsMobile = UserInputService.TouchEnabled or false
     local GuiInset = GuiService:GetGuiInset().Y
     local Mouse = cloneref(LocalPlayer:GetMouse())
-    --#endregion
 
     Library = {
         Flags = { },
@@ -46,13 +41,12 @@ do --// UI Source
 
         ZIndexOrder = {
             ["OptionHolder"] = 4,
-            ["KeybindWindow"] = 4, -- burp
+            ["KeybindWindow"] = 4,
             ["ColorpickerWindow"] = 6
         },
 
         Theme = nil,
 
-        -- Ignore below
         Threads = { },
         Connections = { },
         SetFlags = { },
@@ -151,7 +145,6 @@ do --// UI Source
             ["RightAlt"]          = "RightAlt"
         }
 
-        -- Folders
         if not isfolder(Library.Directory) then
             makefolder(Library.Directory)
         end
@@ -173,14 +166,13 @@ do --// UI Source
                 ["Outline 3"] = Color3.fromRGB(15, 15, 15),
                 ["Outline 4"] = Color3.fromRGB(10, 10, 10),
                 ["Inactive Text"] = Color3.fromRGB(135, 135, 135),
-                ["Accent"] = Color3.fromRGB(126, 192, 255), -- 126, 192, 255
+                ["Accent"] = Color3.fromRGB(126, 192, 255),
                 ["Hovered Element"] = Color3.fromRGB(35, 35, 35),
             }
         }
 
         Library.Theme = Themes.Preset
 
-        -- Custom Font
         local CustomFont = { } do
             function CustomFont:New(Name, Weight, Style, Data)
                 if not isfile(Data.Id) then
@@ -1272,7 +1264,7 @@ do --// UI Source
                     elseif type(Color) == "string" then
                         Color = Color3.fromHex(Color)
                     else
-                        Color = Color -- lul
+                        Color = Color
                     end
 
                     Colorpicker.Hue, Colorpicker.Saturation, Colorpicker.Value = Color:ToHSV()
@@ -3566,7 +3558,6 @@ do --// UI Source
                         }):AddToTheme({Color = 'Outline 3'})
                     end
 
-                    -- 2D Bounding Box (centered in Canvas)
                     Items["Box"] = Library:Create("Frame", {
                         Name = "\0",
                         Parent = Items["Canvas"].Instance,
@@ -3577,7 +3568,6 @@ do --// UI Source
                         BorderSizePixel = 0
                     })
 
-                    -- 3D Bacon Hair Viewport inside the Box
                     Items["Viewport"] = Library:Create("ViewportFrame", {
                         Name = "\0",
                         Parent = Items["Box"].Instance,
@@ -3595,13 +3585,13 @@ do --// UI Source
 
                     local Camera = Instance.new("Camera")
                     Camera.Name = "\0"
-                    Camera.FieldOfView = 120
-                    local CamDist = 120
-                    Camera.CFrame = CFrame.new(Vector3.new(0, 0, CamDist), Vector3.new(0, 0, 0))
+                    Camera.FieldOfView = 45
+                    local CamDist = 11.5
+                    local RigYaw = math.pi
+                    Camera.CFrame = CFrame.new(Vector3.new(0, 0, -CamDist), Vector3.new(0, 0, 0))
                     Camera.Parent = Items["Viewport"].Instance
                     Items["Viewport"].Instance.CurrentCamera = Camera
 
-                    -- Load Roblox avatar from UserId (defaults to UserId 1: https://www.roblox.com/users/1/profile)
                     local PreviewUserId = Params.UserId or 1
                     Library:Thread(function()
                         local Success, CharacterModel = pcall(function()
@@ -3629,17 +3619,18 @@ do --// UI Source
                             local Offset = Vector3.new(0, 0, 0) - CF.Position
                             CharacterModel:PivotTo(CharacterModel:GetPivot() + Offset)
 
-                            -- Fit both height and width inside the 96x154 ViewportFrame with margin
                             local HalfTan = math.tan(math.rad(Camera.FieldOfView * 0.5))
                             local Aspect = 96 / 154
-                            local DistY = (Size.Y * 1.15) / (2 * HalfTan)
-                            local DistX = (Size.X * 1.2) / (2 * HalfTan * Aspect)
+                            local DistY = (Size.Y * 1.25) / (2 * HalfTan)
+                            local DistX = (Size.X * 1.35) / (2 * HalfTan * Aspect)
                             CamDist = math.max(DistY, DistX, 11.5)
-                            Camera.CFrame = CFrame.new(Vector3.new(0, 0, CamDist), Vector3.new(0, 0, 0))
+                            Camera.CFrame = CFrame.new(
+                                Vector3.new(math.sin(RigYaw) * CamDist, 0, math.cos(RigYaw) * CamDist),
+                                Vector3.new(0, 0, 0)
+                            )
                         end
                     end)
 
-                    -- Chams overlay inside Box
                     Items["Chams"] = Library:Create("Frame", {
                         Name = "\0",
                         Parent = Items["Box"].Instance,
@@ -3662,7 +3653,6 @@ do --// UI Source
                         Enabled = Preview.State.Box
                     })
 
-                    -- Snap highlight indicator shown while dragging an element
                     local SnapHighlight = Library:Create("Frame", {
                         Name = "\0",
                         Parent = Items["Box"].Instance,
@@ -3673,7 +3663,6 @@ do --// UI Source
                         Visible = false
                     }):AddToTheme({BackgroundColor3 = 'Accent'})
 
-                    -- Draggable ESP Elements
                     Items["NameLabel"] = Library:Create("TextButton", {
                         Name = "\0",
                         FontFace = Library.Font,
@@ -3779,7 +3768,6 @@ do --// UI Source
 
                     Preview.Items = Items
 
-                    -- Layout & Snap engine
                     local ElementOrder = { "HealthBar", "Name", "Weapon", "Distance", "Flags" }
                     local ElementObjects = {
                         HealthBar = Items["HealthBg"].Instance,
@@ -3807,7 +3795,6 @@ do --// UI Source
                     function Preview:RefreshLayout()
                         local Offsets = { Top = 4, Bottom = 4, Left = 6, Right = 6 }
 
-                        -- Position HealthBar first so text elements stack cleanly outside it
                         local HbSide = Preview.State.Sides.HealthBar
                         local Hb = ElementObjects.HealthBar
                         if Preview.State.HealthBar then
@@ -3835,7 +3822,6 @@ do --// UI Source
                             UpdateHealthFillGeometry()
                         end
 
-                        -- Stack text elements per side
                         local SideYStack = { Left = 0, Right = 0 }
                         for _, Key in ElementOrder do
                             if Key ~= "HealthBar" and Preview.State[Key] then
@@ -3868,7 +3854,6 @@ do --// UI Source
                         end
                     end
 
-                    -- Drag & Lock interaction for each ESP element
                     local DraggingKey = nil
                     local PendingSide = nil
 
@@ -3919,10 +3904,8 @@ do --// UI Source
                         end)
                     end
 
-                    -- Interactive 3D rotation when dragging directly on the Avatar Viewport
                     local RotatingRig = false
                     local LastRotX = 0
-                    local RigYaw = 0
 
                     Library:Connect(Items["Viewport"].Instance.InputBegan, function(Input)
                         if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
@@ -3942,7 +3925,6 @@ do --// UI Source
                             PendingSide = ComputeSnapSide(MousePos)
                             ShowSnapHighlight(PendingSide)
 
-                            -- Move dragged element near cursor for visual feedback
                             local BoxInst = Items["Box"].Instance
                             local LocalPos = MousePos - BoxInst.AbsolutePosition
                             local Obj = ElementObjects[DraggingKey]
@@ -6142,7 +6124,7 @@ do --// UI Source
             end
         end
     end
-end 
+end
 
 getgenv().Library = Library
 return Library
