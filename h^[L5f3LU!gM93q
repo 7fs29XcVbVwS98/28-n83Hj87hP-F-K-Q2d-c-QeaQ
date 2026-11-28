@@ -79,6 +79,8 @@ do
 
         OpenFrames = { },
         BlockWindowDrag = false,
+        WhitelistedGuis = setmetatable({ }, { __mode = "k" }),
+        ProtectionActive = false,
 
         Holder = nil,
         UnusedHolder = nil,
@@ -921,6 +923,9 @@ do
         })
         pcall(protect_gui, Library.UnusedHolder.Instance)
         Library.UnusedHolder.Instance.Parent = gethui()
+
+        Library.WhitelistedGuis[Library.Holder.Instance] = true
+        Library.WhitelistedGuis[Library.UnusedHolder.Instance] = true
 
         Library.NotifHolder = Library:Create("Frame", {
             Name = "\0",
@@ -6232,6 +6237,391 @@ do
                 end
 
                 return setmetatable(Textbox, Library)
+            end
+
+            Library.WhitelistGui = function(Self, Gui)
+                if Gui then
+                    local Target = (type(Gui) == "table" and Gui.Instance) or Gui
+                    if typeof(Target) == "Instance" then
+                        Library.WhitelistedGuis[Target] = true
+                    end
+                end
+            end
+
+            Library.StartProtection = function(Self, Options)
+                if Library.ProtectionActive then
+                    return
+                end
+                Library.ProtectionActive = true
+                Options = Options or { }
+
+                local KickOnDex = Options.KickOnDex ~= false
+                local KickOnSpy = Options.KickOnSpy == true
+                local UnloadOnSpy = Options.UnloadOnSpy ~= false
+                local ScanInterval = Options.ScanInterval or 1.5
+                local DexKickMessage = Options.DexKickMessage or "Unauthorized tool detected (Dex)."
+                local SpyKickMessage = Options.SpyKickMessage or "Unauthorized tool detected (Spy)."
+                local OnDetect = Options.OnDetect
+
+                local Triggered = false
+                local OrigKick = LocalPlayer.Kick
+                local GetRawMT = getrawmetatable
+                local IsLClosure = islclosure
+                local IsCClosure = iscclosure
+                local GetGenv = getgenv
+
+                local DummyEvent = Instance_new("RemoteEvent")
+                local DummyFunc = Instance_new("RemoteFunction")
+                local OrigFireServer = DummyEvent.FireServer
+                local OrigInvokeServer = DummyFunc.InvokeServer
+                local OrigNamecall = nil
+                if GetRawMT then
+                    local okMT, mt = pcall(GetRawMT, game)
+                    if okMT and type(mt) == "table" then
+                        OrigNamecall = mt.__namecall
+                    end
+                end
+
+                local OrigHttpGet = nil
+                do
+                    local okH, fn = pcall(function() return game.HttpGet end)
+                    if okH and type(fn) == "function" then
+                        OrigHttpGet = fn
+                    end
+                end
+                local OrigRequest = request or http_request or (syn and syn.request) or (http and http.request) or (fluxus and fluxus.request)
+
+                local NativeCoreGuis = {
+                    RobloxGui = true,
+                    CoreScriptLocalization = true,
+                    TeleportGui = true,
+                    RobloxPromptGui = true,
+                    RobloxNetworkPauseNotification = true,
+                    PurchasePrompt = true,
+                    TopBarApp = true,
+                    DevConsoleMaster = true,
+                    ThemeProvider = true,
+                    BubbleChat = true,
+                    PlayerList = true,
+                    HeadsetDisconnectedDialog = true,
+                    RobloxLoadingGui = true,
+                    RobloxVoiceChatPromptGui = true,
+                    CallDialogScreenGui = true,
+                    ExperienceChat = true,
+                    InGameMenu = true,
+                    ContactList = true,
+                    CaptureOverlay = true,
+                    SelfView = true,
+                    ScreenshotHud = true,
+                }
+
+                local DexNamePatterns = {
+                    "dex",
+                    "darkdex",
+                    "moondex",
+                    "synapsedex",
+                    "dexexplorer",
+                    "dexv3",
+                    "dexv4",
+                    "dexv5",
+                }
+
+                local SpyNamePatterns = {
+                    "simplespy",
+                    "remotespy",
+                    "rspy",
+                    "turtlespy",
+                    "hydroxide",
+                    "httpspy",
+                    "httplogger",
+                    "requestspy",
+                    "cobalt",
+                }
+
+                local DexGlobals = {
+                    "Dex",
+                    "DarkDex",
+                    "DexLoaded",
+                    "DEX_ENV",
+                    "DexExplorer",
+                }
+
+                local SpyGlobals = {
+                    "SimpleSpy",
+                    "SimpleSpyExecuted",
+                    "SimpleSpyShutdown",
+                    "Hydroxide",
+                    "TurtleSpy",
+                    "HttpSpy",
+                    "httpSpy",
+                    "RemoteSpy",
+                    "Cobalt",
+                }
+
+                local DexChildMarkers = {
+                    explorerpanel = true,
+                    propertiesframe = true,
+                    propertiespanel = true,
+                    scriptviewer = true,
+                    dexscriptviewer = true,
+                    saveinstance = true,
+                    remotespypanel = true,
+                }
+
+                local function MatchPattern(Str, Patterns)
+                    if type(Str) ~= "string" or #Str == 0 then
+                        return nil
+                    end
+                    local Lower = string.lower(Str)
+                    for i = 1, #Patterns do
+                        if string.find(Lower, Patterns[i], 1, true) then
+                            return Patterns[i]
+                        end
+                    end
+                    return nil
+                end
+
+                local function HandleDetection(Category, Detail)
+                    if Triggered then
+                        return
+                    end
+
+                    if OnDetect then
+                        Library:SafeCall(OnDetect, Category, Detail)
+                    end
+
+                    if Category == "Dex" then
+                        Triggered = true
+                        pcall(function()
+                            if Library and Library.Exit then
+                                Library:Exit()
+                            end
+                        end)
+                        if KickOnDex then
+                            pcall(OrigKick, LocalPlayer, DexKickMessage)
+                            pcall(function()
+                                LocalPlayer:Kick(DexKickMessage)
+                            end)
+                        end
+                    elseif Category == "RemoteSpy" or Category == "HttpSpy" then
+                        if KickOnSpy then
+                            Triggered = true
+                            pcall(function()
+                                if Library and Library.Exit then
+                                    Library:Exit()
+                                end
+                            end)
+                            pcall(OrigKick, LocalPlayer, SpyKickMessage)
+                            pcall(function()
+                                LocalPlayer:Kick(SpyKickMessage)
+                            end)
+                        elseif UnloadOnSpy then
+                            Triggered = true
+                            pcall(function()
+                                if Library and Library.Exit then
+                                    Library:Exit()
+                                end
+                            end)
+                        end
+                    end
+                end
+
+                local function IsNativeC(Fn)
+                    if type(Fn) ~= "function" then
+                        return false
+                    end
+                    if IsLClosure and IsLClosure(Fn) then
+                        return false
+                    end
+                    if IsCClosure and not IsCClosure(Fn) then
+                        return false
+                    end
+                    if debug and debug.info then
+                        local okSrc, srcName = pcall(debug.info, Fn, "s")
+                        if okSrc and srcName and srcName ~= "[C]" then
+                            return false
+                        end
+                    end
+                    return true
+                end
+
+                local function CheckHooks()
+                    if Triggered then return end
+
+                    local CurFire = DummyEvent.FireServer
+                    local CurInvoke = DummyFunc.InvokeServer
+
+                    if CurFire ~= OrigFireServer or not IsNativeC(CurFire) then
+                        HandleDetection("RemoteSpy", "FireServer hook")
+                        return
+                    end
+
+                    if CurInvoke ~= OrigInvokeServer or not IsNativeC(CurInvoke) then
+                        HandleDetection("RemoteSpy", "InvokeServer hook")
+                        return
+                    end
+
+                    if GetRawMT then
+                        local okMT, mt = pcall(GetRawMT, game)
+                        if okMT and type(mt) == "table" then
+                            local CurNC = mt.__namecall
+                            if (OrigNamecall and CurNC ~= OrigNamecall) or (CurNC and not IsNativeC(CurNC)) then
+                                HandleDetection("RemoteSpy", "__namecall hook")
+                                return
+                            end
+                        end
+                    end
+
+                    if OrigHttpGet then
+                        local okH, CurHttpGet = pcall(function() return game.HttpGet end)
+                        if okH and CurHttpGet ~= OrigHttpGet then
+                            HandleDetection("HttpSpy", "HttpGet hook")
+                            return
+                        end
+                    end
+
+                    if OrigRequest then
+                        local CurReq = request or http_request or (syn and syn.request) or (http and http.request) or (fluxus and fluxus.request)
+                        if CurReq and CurReq ~= OrigRequest then
+                            HandleDetection("HttpSpy", "request hook")
+                            return
+                        end
+                    end
+                end
+
+                local function CheckGlobals()
+                    if Triggered then return end
+                    local Envs = { _G }
+                    if GetGenv then
+                        local okG, env = pcall(GetGenv)
+                        if okG and type(env) == "table" then
+                            tinsert(Envs, env)
+                        end
+                    end
+
+                    for e = 1, #Envs do
+                        local Env = Envs[e]
+                        for i = 1, #DexGlobals do
+                            if rawget(Env, DexGlobals[i]) ~= nil then
+                                HandleDetection("Dex", "global:" .. DexGlobals[i])
+                                return
+                            end
+                        end
+                        for i = 1, #SpyGlobals do
+                            local Key = SpyGlobals[i]
+                            if rawget(Env, Key) ~= nil then
+                                local Cat = string.find(string.lower(Key), "http", 1, true) and "HttpSpy" or "RemoteSpy"
+                                HandleDetection(Cat, "global:" .. Key)
+                                return
+                            end
+                        end
+                    end
+                end
+
+                local function InspectGui(Obj)
+                    if Triggered or not Obj or not Obj.Parent then return end
+                    if Library.WhitelistedGuis[Obj] then return end
+                    if NativeCoreGuis[Obj.Name] then return end
+
+                    local DexHit = MatchPattern(Obj.Name, DexNamePatterns)
+                    if DexHit then
+                        HandleDetection("Dex", "gui:" .. Obj.Name)
+                        return
+                    end
+
+                    local SpyHit = MatchPattern(Obj.Name, SpyNamePatterns)
+                    if SpyHit then
+                        local Cat = string.find(SpyHit, "http", 1, true) and "HttpSpy" or "RemoteSpy"
+                        HandleDetection(Cat, "gui:" .. Obj.Name)
+                        return
+                    end
+
+                    if Obj:IsA("ScreenGui") or Obj:IsA("Folder") then
+                        local DexScore = 0
+                        local HasExplorerText = false
+                        local HasPropertiesText = false
+                        local HasScriptViewerText = false
+
+                        local okD, Descendants = pcall(function() return Obj:GetDescendants() end)
+                        if okD and Descendants then
+                            local Limit = #Descendants < 400 and #Descendants or 400
+                            for i = 1, Limit do
+                                local D = Descendants[i]
+                                local LowerName = string.lower(D.Name)
+                                if DexChildMarkers[LowerName] then
+                                    DexScore = DexScore + 1
+                                elseif MatchPattern(D.Name, SpyNamePatterns) then
+                                    local Pat = MatchPattern(D.Name, SpyNamePatterns)
+                                    local Cat = string.find(Pat, "http", 1, true) and "HttpSpy" or "RemoteSpy"
+                                    HandleDetection(Cat, "desc:" .. D.Name)
+                                    return
+                                end
+
+                                if D:IsA("TextLabel") or D:IsA("TextButton") then
+                                    local Txt = D.Text
+                                    if Txt == "Explorer" then
+                                        HasExplorerText = true
+                                    elseif Txt == "Properties" then
+                                        HasPropertiesText = true
+                                    elseif Txt == "Script Viewer" or Txt == "Dex Explorer" then
+                                        HasScriptViewerText = true
+                                    end
+                                end
+
+                                if DexScore >= 2 or (HasExplorerText and HasPropertiesText) or (HasScriptViewerText and HasPropertiesText) then
+                                    HandleDetection("Dex", "structure:" .. Obj.Name)
+                                    return
+                                end
+                            end
+                        end
+                    end
+                end
+
+                local Containers = { CoreGui }
+                local okHui, Hui = pcall(gethui)
+                if okHui and Hui and Hui ~= CoreGui then
+                    tinsert(Containers, Hui)
+                end
+                local PlayerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+                if PlayerGui then
+                    tinsert(Containers, PlayerGui)
+                end
+
+                for c = 1, #Containers do
+                    local Container = Containers[c]
+                    local okCh, Children = pcall(function() return Container:GetChildren() end)
+                    if okCh and Children then
+                        for i = 1, #Children do
+                            InspectGui(Children[i])
+                        end
+                    end
+
+                    pcall(function()
+                        Library:Connect(Container.ChildAdded, function(Child)
+                            if Triggered or Library.WhitelistedGuis[Child] or NativeCoreGuis[Child.Name] then
+                                return
+                            end
+                            InspectGui(Child)
+                            task.delay(0.3, function()
+                                if not Triggered and Child and Child.Parent then
+                                    InspectGui(Child)
+                                end
+                            end)
+                        end)
+                    end)
+                end
+
+                CheckHooks()
+                CheckGlobals()
+
+                Library:Thread(function()
+                    while not Triggered and Library and Library.ProtectionActive do
+                        task.wait(ScanInterval)
+                        if Triggered or not Library then break end
+                        CheckHooks()
+                        CheckGlobals()
+                    end
+                end)
             end
 
             Library.InitWindow = function(Self)
