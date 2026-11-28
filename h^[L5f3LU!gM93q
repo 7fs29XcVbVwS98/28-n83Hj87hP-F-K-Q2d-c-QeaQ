@@ -6258,6 +6258,8 @@ do
                 local KickOnDex = Options.KickOnDex ~= false
                 local KickOnSpy = Options.KickOnSpy == true
                 local UnloadOnSpy = Options.UnloadOnSpy ~= false
+                local NeutralizeHttpSpy = Options.NeutralizeHttpSpy ~= false
+                local CleanSpyGC = Options.CleanSpyGC ~= false
                 local ScanInterval = Options.ScanInterval or 1.5
                 local DexKickMessage = Options.DexKickMessage or "Unauthorized tool detected (Dex)."
                 local SpyKickMessage = Options.SpyKickMessage or "Unauthorized tool detected (Spy)."
@@ -6266,9 +6268,40 @@ do
                 local Triggered = false
                 local OrigKick = LocalPlayer.Kick
                 local GetRawMT = getrawmetatable
+                local SetReadOnly = setreadonly
                 local IsLClosure = islclosure
                 local IsCClosure = iscclosure
+                local NewCClosure = newcclosure
+                local CloneFn = clonefunction
+                local HookFn = hookfunction
+                local HookMM = hookmetamethod
+                local GetOrigFn = getoriginalfunction
+                local GetUpvalues = getupvalues
+                local GetUpvalue = getupvalue
+                local GetNamecall = getnamecallmethod
+                local GetGC = getgc
                 local GetGenv = getgenv
+
+                local RealHookFunction = nil
+                if HookFn then
+                    local okC, cloned = pcall(function() return CloneFn and CloneFn(HookFn) or HookFn end)
+                    RealHookFunction = (okC and type(cloned) == "function") and cloned or HookFn
+                end
+
+                local RealHookMetamethod = nil
+                if HookMM then
+                    local okC, cloned = pcall(function() return CloneFn and CloneFn(HookMM) or HookMM end)
+                    RealHookMetamethod = (okC and type(cloned) == "function") and cloned or HookMM
+                end
+
+                local Originals = { }
+                local HTTP_METHODS = {
+                    HttpGet = true,
+                    HttpPost = true,
+                    GetAsync = true,
+                    PostAsync = true,
+                    RequestAsync = true,
+                }
 
                 local function IsNativeC(Fn)
                     if type(Fn) ~= "function" then
@@ -6302,6 +6335,136 @@ do
                     return IsNativeC(Fn) and "[C]" or "[L]"
                 end
 
+                local function DeepCollect(Fn, Visited, Depth)
+                    local Found = { }
+                    if Depth > 6 or not Fn or type(Fn) ~= "function" then
+                        return Found
+                    end
+                    if Visited[Fn] then
+                        return Found
+                    end
+                    Visited[Fn] = true
+
+                    local function Process(Val)
+                        if type(Val) == "function" then
+                            Found[Val] = true
+                            for F in pairs(DeepCollect(Val, Visited, Depth + 1)) do
+                                Found[F] = true
+                            end
+                        elseif type(Val) == "table" and Depth < 4 then
+                            for _, TV in pairs(Val) do
+                                if type(TV) == "function" then
+                                    Found[TV] = true
+                                    for F in pairs(DeepCollect(TV, Visited, Depth + 2)) do
+                                        Found[F] = true
+                                    end
+                                end
+                            end
+                        end
+                    end
+
+                    if GetUpvalues then
+                        pcall(function()
+                            local Ups = GetUpvalues(Fn)
+                            if Ups then
+                                for _, V in pairs(Ups) do
+                                    Process(V)
+                                end
+                            end
+                        end)
+                    end
+
+                    if GetUpvalue then
+                        pcall(function()
+                            for i = 1, 50 do
+                                local A, B = GetUpvalue(Fn, i)
+                                if A == nil and B == nil then break end
+                                Process(A)
+                                if B ~= nil then Process(B) end
+                            end
+                        end)
+                    end
+
+                    if debug and debug.getupvalue then
+                        pcall(function()
+                            for i = 1, 50 do
+                                local Name, Val = debug.getupvalue(Fn, i)
+                                if not Name then break end
+                                Process(Val)
+                            end
+                        end)
+                    end
+
+                    return Found
+                end
+
+                local function CleanupSpyData()
+                    if not CleanSpyGC or not GetGC then
+                        return
+                    end
+                    pcall(function()
+                        for _, Obj in pairs(GetGC(true)) do
+                            if type(Obj) == "table" then
+                                pcall(function()
+                                    local First = rawget(Obj, 1)
+                                    if type(First) == "table" then
+                                        local Url = rawget(First, "Url") or rawget(First, "url")
+                                        local Method = rawget(First, "Method") or rawget(First, "method")
+                                        if type(Url) == "string" and type(Method) == "string" then
+                                            for idx = #Obj, 1, -1 do
+                                                rawset(Obj, idx, nil)
+                                            end
+                                        end
+                                    end
+                                end)
+                            end
+                        end
+                    end)
+                end
+
+                local function RecoverOriginal(Fn)
+                    if not Fn or type(Fn) ~= "function" then
+                        return nil, false
+                    end
+
+                    local Hooked = false
+
+                    if GetOrigFn then
+                        local okR, Restored = pcall(GetOrigFn, Fn)
+                        if okR and type(Restored) == "function" and Restored ~= Fn and IsNativeC(Restored) then
+                            Hooked = true
+                            if RealHookFunction then
+                                pcall(RealHookFunction, Fn, Restored)
+                            end
+                            return Restored, true
+                        end
+                    end
+
+                    if RealHookFunction and NewCClosure then
+                        local Dummy = NewCClosure(function() end)
+                        local okP, Prev = pcall(RealHookFunction, Fn, Dummy)
+                        if okP and type(Prev) == "function" then
+                            if IsLClosure and IsLClosure(Prev) then
+                                local AllFns = DeepCollect(Prev, { }, 0)
+                                for F in pairs(AllFns) do
+                                    if IsNativeC(F) then
+                                        pcall(RealHookFunction, Fn, F)
+                                        return F, true
+                                    end
+                                end
+                                pcall(RealHookFunction, Fn, Prev)
+                                return Prev, Hooked
+                            end
+                            pcall(RealHookFunction, Fn, Prev)
+                            return Prev, Hooked
+                        else
+                            pcall(RealHookFunction, Fn, Fn)
+                        end
+                    end
+
+                    return Fn, Hooked
+                end
+
                 local function SnapshotGetter(Getter)
                     local ok1, f1 = pcall(Getter)
                     local ok2, f2 = pcall(Getter)
@@ -6318,17 +6481,6 @@ do
 
                 local DummyEvent = Instance_new("RemoteEvent")
                 local DummyFunc = Instance_new("RemoteFunction")
-
-                local FireSnap = SnapshotGetter(function() return DummyEvent.FireServer end)
-                local InvokeSnap = SnapshotGetter(function() return DummyFunc.InvokeServer end)
-                local NamecallSnap = GetRawMT and SnapshotGetter(function()
-                    local mt = GetRawMT(game)
-                    return type(mt) == "table" and mt.__namecall or nil
-                end) or nil
-                local HttpGetSnap = SnapshotGetter(function() return game.HttpGet end)
-                local RequestSnap = SnapshotGetter(function()
-                    return request or http_request or (syn and syn.request) or (http and http.request) or (fluxus and fluxus.request)
-                end)
 
                 local NativeCoreGuis = {
                     RobloxGui = true,
@@ -6425,6 +6577,10 @@ do
                         return
                     end
 
+                    if Category == "HttpSpy" then
+                        CleanupSpyData()
+                    end
+
                     if OnDetect then
                         pcall(OnDetect, Category, Detail)
                     end
@@ -6464,6 +6620,222 @@ do
                         end
                     end
                 end
+
+                local StartupSpyDetail = nil
+                local StartupSpyCat = nil
+
+                if NeutralizeHttpSpy then
+                    local HttpMethodSpecs = {
+                        { Key = "HttpGet", Getter = function() return game.HttpGet end },
+                        { Key = "HttpPost", Getter = function() return game.HttpPost end },
+                        { Key = "GetAsync", Getter = function() return HttpService.GetAsync end },
+                        { Key = "PostAsync", Getter = function() return HttpService.PostAsync end },
+                        { Key = "RequestAsync", Getter = function() return HttpService.RequestAsync end },
+                    }
+
+                    for i = 1, #HttpMethodSpecs do
+                        local Spec = HttpMethodSpecs[i]
+                        local okG, Fn = pcall(Spec.Getter)
+                        if okG and type(Fn) == "function" then
+                            local Orig, WasHooked = RecoverOriginal(Fn)
+                            Originals[Spec.Key] = Orig
+                            if WasHooked and not StartupSpyDetail then
+                                StartupSpyCat = "HttpSpy"
+                                StartupSpyDetail = "recovered:" .. Spec.Key
+                            end
+                        end
+                    end
+
+                    local GlobalReqSpecs = {
+                        { Key = "request", Fn = request, Setter = function(f) if GetGenv then GetGenv().request = f end end },
+                        { Key = "http_request", Fn = http_request, Setter = function(f) if GetGenv then GetGenv().http_request = f end end },
+                        { Key = "http_dot_request", Fn = http and http.request, Setter = function(f) if http then http.request = f end end },
+                        { Key = "syn_request", Fn = syn and syn.request, Setter = function(f) if syn then syn.request = f end end },
+                        { Key = "fluxus_request", Fn = fluxus and fluxus.request, Setter = function(f) if fluxus then fluxus.request = f end end },
+                    }
+
+                    for i = 1, #GlobalReqSpecs do
+                        local Spec = GlobalReqSpecs[i]
+                        if type(Spec.Fn) == "function" then
+                            local Orig, WasHooked = RecoverOriginal(Spec.Fn)
+                            Originals[Spec.Key] = Orig
+                            if Orig then
+                                pcall(Spec.Setter, Orig)
+                            end
+                            if WasHooked and not StartupSpyDetail then
+                                StartupSpyCat = "HttpSpy"
+                                StartupSpyDetail = "recovered:" .. Spec.Key
+                            end
+                        end
+                    end
+
+                    local SafeReqFn = Originals.request or Originals.http_request or Originals.syn_request or Originals.http_dot_request or Originals.fluxus_request
+
+                    Library.SafeRequest = function(Self, ReqTable)
+                        if not SafeReqFn then
+                            return nil
+                        end
+                        local okR, Res = pcall(SafeReqFn, ReqTable)
+                        if okR then
+                            return Res
+                        end
+                        return nil
+                    end
+
+                    Library.SafeGet = function(Self, Url, Headers)
+                        if not SafeReqFn then
+                            return nil, 0
+                        end
+                        local okR, Res = pcall(SafeReqFn, {
+                            Url = Url,
+                            Method = "GET",
+                            Headers = Headers or { },
+                        })
+                        if okR and Res then
+                            return Res.Body, Res.StatusCode
+                        end
+                        return nil, 0
+                    end
+
+                    Library.SafePost = function(Self, Url, Body, Headers)
+                        if not SafeReqFn then
+                            return nil, 0
+                        end
+                        local okR, Res = pcall(SafeReqFn, {
+                            Url = Url,
+                            Method = "POST",
+                            Headers = Headers or { ["Content-Type"] = "application/json" },
+                            Body = Body,
+                        })
+                        if okR and Res then
+                            return Res.Body, Res.StatusCode
+                        end
+                        return nil, 0
+                    end
+
+                    if RealHookMetamethod and NewCClosure and GetNamecall then
+                        local OriginalNc = nil
+                        local NcDummy = NewCClosure(function(self, ...) return nil end)
+                        local okPrev, PrevNc = pcall(RealHookMetamethod, game, "__namecall", NcDummy)
+                        if okPrev and type(PrevNc) == "function" then
+                            if IsLClosure and IsLClosure(PrevNc) then
+                                if not StartupSpyDetail then
+                                    StartupSpyCat = "RemoteSpy"
+                                    StartupSpyDetail = "recovered:__namecall"
+                                end
+                                local AllFns = DeepCollect(PrevNc, { }, 0)
+                                for F in pairs(AllFns) do
+                                    if IsNativeC(F) then
+                                        OriginalNc = F
+                                        break
+                                    end
+                                end
+                                if not OriginalNc then
+                                    OriginalNc = (CloneFn and select(2, pcall(CloneFn, PrevNc))) or PrevNc
+                                end
+                            else
+                                OriginalNc = PrevNc
+                            end
+                        elseif GetRawMT then
+                            local okMT, mt = pcall(GetRawMT, game)
+                            if okMT and type(mt) == "table" then
+                                OriginalNc = mt.__namecall
+                            end
+                        end
+
+                        if OriginalNc then
+                            local NcHandler = NewCClosure(function(self, ...)
+                                local Method = GetNamecall()
+                                if HTTP_METHODS[Method] and Originals[Method] then
+                                    return Originals[Method](self, ...)
+                                end
+                                return OriginalNc(self, ...)
+                            end)
+                            pcall(RealHookMetamethod, game, "__namecall", NcHandler)
+                            if GetRawMT and SetReadOnly then
+                                pcall(function()
+                                    local mt = GetRawMT(game)
+                                    SetReadOnly(mt, false)
+                                    mt.__namecall = NcHandler
+                                    SetReadOnly(mt, true)
+                                end)
+                            end
+                        end
+                    end
+
+                    local ProtectedSet = { }
+                    local RemoteProtectedSet = { }
+                    local function RegisterProtected(Fn, TargetTable)
+                        if type(Fn) == "function" then
+                            TargetTable[Fn] = true
+                        end
+                    end
+
+                    pcall(function() RegisterProtected(game.HttpGet, ProtectedSet) end)
+                    pcall(function() RegisterProtected(game.HttpPost, ProtectedSet) end)
+                    pcall(function() RegisterProtected(HttpService.GetAsync, ProtectedSet) end)
+                    pcall(function() RegisterProtected(HttpService.PostAsync, ProtectedSet) end)
+                    pcall(function() RegisterProtected(HttpService.RequestAsync, ProtectedSet) end)
+                    RegisterProtected(Originals.HttpGet, ProtectedSet)
+                    RegisterProtected(Originals.HttpPost, ProtectedSet)
+                    RegisterProtected(Originals.GetAsync, ProtectedSet)
+                    RegisterProtected(Originals.PostAsync, ProtectedSet)
+                    RegisterProtected(Originals.RequestAsync, ProtectedSet)
+                    RegisterProtected(request, ProtectedSet)
+                    RegisterProtected(http_request, ProtectedSet)
+                    RegisterProtected(http and http.request, ProtectedSet)
+                    RegisterProtected(syn and syn.request, ProtectedSet)
+                    RegisterProtected(fluxus and fluxus.request, ProtectedSet)
+                    RegisterProtected(Originals.request, ProtectedSet)
+                    RegisterProtected(Originals.http_request, ProtectedSet)
+                    RegisterProtected(Originals.http_dot_request, ProtectedSet)
+                    RegisterProtected(Originals.syn_request, ProtectedSet)
+                    RegisterProtected(Originals.fluxus_request, ProtectedSet)
+
+                    pcall(function() RegisterProtected(DummyEvent.FireServer, RemoteProtectedSet) end)
+                    pcall(function() RegisterProtected(DummyFunc.InvokeServer, RemoteProtectedSet) end)
+
+                    if RealHookFunction and HookFn and NewCClosure then
+                        pcall(RealHookFunction, HookFn, NewCClosure(function(Target, Hook)
+                            if ProtectedSet[Target] then
+                                HandleDetection("HttpSpy", "hookfunction blocked")
+                                return Target
+                            elseif RemoteProtectedSet[Target] then
+                                HandleDetection("RemoteSpy", "hookfunction blocked")
+                                return Target
+                            end
+                            return RealHookFunction(Target, Hook)
+                        end))
+                    end
+
+                    if RealHookFunction and RealHookMetamethod and HookMM and NewCClosure and GetNamecall then
+                        pcall(RealHookFunction, HookMM, NewCClosure(function(Obj, Method, Hook)
+                            if Obj == game and Method == "__namecall" and type(Hook) == "function" then
+                                HandleDetection("RemoteSpy", "hookmetamethod:__namecall")
+                                local ActualHook = Hook
+                                return RealHookMetamethod(Obj, Method, NewCClosure(function(self, ...)
+                                    local M = GetNamecall()
+                                    if HTTP_METHODS[M] and Originals[M] then
+                                        return Originals[M](self, ...)
+                                    end
+                                    return ActualHook(self, ...)
+                                end))
+                            end
+                            return RealHookMetamethod(Obj, Method, Hook)
+                        end))
+                    end
+                end
+
+                local FireSnap = SnapshotGetter(function() return DummyEvent.FireServer end)
+                local InvokeSnap = SnapshotGetter(function() return DummyFunc.InvokeServer end)
+                local NamecallSnap = GetRawMT and SnapshotGetter(function()
+                    local mt = GetRawMT(game)
+                    return type(mt) == "table" and mt.__namecall or nil
+                end) or nil
+                local HttpGetSnap = SnapshotGetter(function() return game.HttpGet end)
+                local RequestSnap = SnapshotGetter(function()
+                    return request or http_request or (syn and syn.request) or (http and http.request) or (fluxus and fluxus.request)
+                end)
 
                 local function CheckSnapshot(Snap, Getter, RequireNativeC, Category, Label)
                     if Triggered or not Snap then
@@ -6599,6 +6971,11 @@ do
                             end
                         end
                     end
+                end
+
+                if StartupSpyDetail then
+                    HandleDetection(StartupSpyCat, StartupSpyDetail)
+                    if Triggered or not Library then return end
                 end
 
                 local Containers = { CoreGui }
