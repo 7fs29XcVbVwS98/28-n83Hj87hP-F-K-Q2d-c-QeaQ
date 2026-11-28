@@ -35,7 +35,7 @@ do --// UI Source
             Configs = "/Configs"
         },
 
-        FontSize = 12,
+        FontSize = 13,
 
         Animation = {
             Time = 0.3,
@@ -162,56 +162,25 @@ do --// UI Source
 
         local Themes = {
             ["Preset"] = {
-                ["Background"] = Color3.fromRGB(23, 23, 23),
-                ["Inline"] = Color3.fromRGB(22, 22, 22),
-                ["Content"] = Color3.fromRGB(21, 21, 21),
-                ["Text"] = Color3.fromRGB(200, 200, 200),
-                ["Outline 1"] = Color3.fromRGB(35, 35, 35),
-                ["Outline 2"] = Color3.fromRGB(30, 30, 30),
-                ["Outline 3"] = Color3.fromRGB(15, 15, 15),
-                ["Outline 4"] = Color3.fromRGB(10, 10, 10),
-                ["Inactive Text"] = Color3.fromRGB(135, 135, 135),
-                ["Accent"] = Color3.fromRGB(126, 192, 255), -- 126, 192, 255
-                ["Hovered Element"] = Color3.fromRGB(35, 35, 35),
+                ["Background"] = Color3.fromRGB(14, 14, 14),
+                ["Inline"] = Color3.fromRGB(18, 18, 18),
+                ["Content"] = Color3.fromRGB(12, 12, 12),
+                ["Text"] = Color3.fromRGB(220, 220, 220),
+                ["Outline 1"] = Color3.fromRGB(32, 32, 32),
+                ["Outline 2"] = Color3.fromRGB(24, 24, 24),
+                ["Outline 3"] = Color3.fromRGB(10, 10, 10),
+                ["Outline 4"] = Color3.fromRGB(6, 6, 6),
+                ["Inactive Text"] = Color3.fromRGB(145, 145, 145),
+                ["Accent"] = Color3.fromRGB(180, 28, 48),
+                ["Hovered Element"] = Color3.fromRGB(28, 28, 28),
             }
         }
 
         Library.Theme = Themes.Preset
 
-        -- Custom Font
-        local CustomFont = { } do
-            function CustomFont:New(Name, Weight, Style, Data)
-                if not isfile(Data.Id) then
-                    writefile(Data.Id, game:HttpGet(Data.Url))
-                end
-
-                local Data = {
-                    name = Name,
-                    faces = {
-                        {
-                            name = Name,
-                            weight = Weight,
-                            style = Style,
-                            assetId = getcustomasset(Data.Id)
-                        }
-                    }
-                }
-
-                local FontPath = Library.Directory .. Library.Folders.Assets .. "/" .. Name .. ".font"
-                writefile(FontPath, HttpService:JSONEncode(Data))
-                return Font.new(getcustomasset(FontPath))
-            end
-
-            Library.Font = CustomFont:New("WindowsXPTAHOMA", 400, "Regular", {
-                Id = "WindowsXPTAHOMA",
-                Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/windows-xp-tahoma.ttf"
-            })
-
-            Library.BoldFont = CustomFont:New("Tahoma8PTBOLD", 400, "Regular", {
-                Id = "Tahoma8PTBOLD",
-                Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/TAHOMA-8PT-BOLD-WINDOWS-XP.TTF"
-            })
-        end
+        -- Monospace Font (native Roblox RobotoMono, zero HTTP download)
+        Library.Font = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Regular, Enum.FontStyle.Normal)
+        Library.BoldFont = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.SemiBold, Enum.FontStyle.Normal)
 
         local CachedTweenInfo = nil
         local CachedAnimKey = ""
@@ -3352,27 +3321,36 @@ do --// UI Source
                     or (IsDocked and Self.Items["MainFrame"].Instance or Library.Holder.Instance)
 
                 local Preview = {
-                    Name = Params.Name or Params.name or 'esp<font color="rgb(126, 192, 255)"> preview</font>',
-                    Height = Params.Height or Params.height or 250,
+                    Name = Params.Name or Params.name or "Preview",
+                    Height = Params.Height or Params.height or 340,
+                    OnOffsetChanged = Params.OnOffsetChanged or function() end,
                     State = {
                         Box = Params.Box ~= false,
-                        BoxColor = Params.BoxColor or Library.Theme["Accent"],
-                        Chams = Params.Chams or false,
-                        ChamsColor = Params.ChamsColor or Library.Theme["Accent"],
-                        ChamsTransparency = Params.ChamsTransparency or 0.65,
+                        BoxColor = Params.BoxColor or Color3.fromRGB(235, 235, 235),
+                        BoxFill = Params.BoxFill ~= false,
+                        BoxFillColor = Params.BoxFillColor or Color3.fromRGB(255, 255, 255),
+                        BoxFillTransparency = Params.BoxFillTransparency or 0.82,
+                        BoxFillRotation = Params.BoxFillRotation or 90,
                         Name = Params.ShowName ~= false,
                         NameText = Params.NameText or "Player",
-                        NameColor = Params.NameColor or Library.Theme["Text"],
+                        NameColor = Params.NameColor or Color3.fromRGB(235, 235, 235),
                         HealthBar = Params.HealthBar ~= false,
-                        Health = Params.Health or 85,
-                        HealthColor = Params.HealthColor or Color3.fromRGB(90, 220, 110),
-                        Weapon = Params.Weapon ~= false,
-                        WeaponText = Params.WeaponText or "AK-47",
+                        HealthText = Params.HealthText ~= false,
+                        Health = Params.Health or 98,
+                        ArmorBar = Params.ArmorBar ~= false,
+                        ArmorText = Params.ArmorText ~= false,
+                        Armor = Params.Armor or 72,
+                        ArmorColor = Params.ArmorColor or Color3.fromRGB(45, 110, 215),
                         Distance = Params.Distance ~= false,
-                        DistanceText = Params.DistanceText or "42 st",
+                        DistanceText = Params.DistanceText or "100",
+                        DistanceEnding = Params.DistanceEnding or "st",
+                        Weapon = Params.Weapon ~= false,
+                        WeaponText = Params.WeaponText or "none",
                         Flags = Params.Flags ~= false,
-                        FlagsText = Params.FlagsText or "HK\nZOOM",
+                        FlagsText = Params.FlagsText or "Flags",
                     },
+                    DefaultPositions = { },
+                    Offsets = { },
                     Items = { }
                 }
 
@@ -3392,6 +3370,7 @@ do --// UI Source
                             Position = UDim2.new(0, 2, 0, 2),
                             Size = UDim2.new(1, -4, 1, -4),
                             BorderSizePixel = 0,
+                            ClipsDescendants = true,
                             BackgroundColor3 = Library.Theme["Content"]
                         }):AddToTheme({BackgroundColor3 = 'Content'})
 
@@ -3415,8 +3394,8 @@ do --// UI Source
                         Items["ESPPreview"] = Library:Create("Frame", {
                             Name = "\0",
                             Parent = ParentFrame,
-                            Position = IsDocked and UDim2.new(1, 12, 0, 0) or (Params.Position or UDim2.new(0.72, 0, 0.5, -145)),
-                            Size = Params.Size or UDim2.new(0, 210, 0, 290),
+                            Position = IsDocked and UDim2.new(1, 12, 0, 0) or (Params.Position or UDim2.new(0.72, 0, 0.5, -170)),
+                            Size = Params.Size or UDim2.new(0, 220, 0, 340),
                             BorderSizePixel = 0,
                             BackgroundColor3 = Library.Theme["Background"]
                         }):AddToTheme({BackgroundColor3 = 'Background'})
@@ -3442,116 +3421,36 @@ do --// UI Source
                             BorderOffset = UDim.new(0, 1)
                         }):AddToTheme({Color = 'Outline 3'})
 
-                        Library:Create("UIStroke", {
-                            Name = "\0",
-                            Parent = Items["ESPPreview"].Instance,
-                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                            LineJoinMode = Enum.LineJoinMode.Miter,
-                            Color = Library.Theme["Outline 2"],
-                            BorderOffset = UDim.new(0, 2)
-                        }):AddToTheme({Color = 'Outline 2'})
-
-                        Library:Create("UIStroke", {
-                            Name = "\0",
-                            Parent = Items["ESPPreview"].Instance,
-                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                            LineJoinMode = Enum.LineJoinMode.Miter,
-                            Color = Library.Theme["Outline 4"],
-                            BorderOffset = UDim.new(0, 3)
-                        }):AddToTheme({Color = 'Outline 4'})
-
-                        Items["Title"] = Library:Create("Frame", {
-                            Name = "\0",
-                            Parent = Items["ESPPreview"].Instance,
-                            AnchorPoint = Vector2.new(0, 1),
-                            BorderSizePixel = 0,
-                            Position = UDim2.new(0, -2, 0, 0),
-                            Size = UDim2.new(0, 0, 0, 21),
-                            ZIndex = -1,
-                            AutomaticSize = Enum.AutomaticSize.X,
-                            BackgroundColor3 = Library.Theme["Inline"]
-                        }):AddToTheme({BackgroundColor3 = 'Inline'})
-
-                        Library:Create("UIStroke", {
-                            Name = "\0",
-                            Parent = Items["Title"].Instance,
-                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                            LineJoinMode = Enum.LineJoinMode.Miter,
-                            Color = Library.Theme["Outline 1"]
-                        }):AddToTheme({Color = 'Outline 1'})
-
-                        Library:Create("UIStroke", {
-                            Name = "\0",
-                            Parent = Items["Title"].Instance,
-                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                            LineJoinMode = Enum.LineJoinMode.Miter,
-                            Color = Library.Theme["Outline 3"],
-                            BorderOffset = UDim.new(0, 1)
-                        }):AddToTheme({Color = 'Outline 3'})
-
-                        Library:Create("UIPadding", {
-                            Name = "\0",
-                            Parent = Items["Title"].Instance,
-                            PaddingRight = UDim.new(0, 8),
-                            PaddingLeft = UDim.new(0, 8)
-                        })
-
-                        Items["TitleText"] = Library:Create("TextLabel", {
-                            Name = "\0",
-                            FontFace = Library.BoldFont,
-                            TextSize = Library.FontSize,
-                            Parent = Items["Title"].Instance,
-                            RichText = true,
-                            TextColor3 = Library.Theme["Text"],
-                            Text = Preview.Name,
-                            Size = UDim2.new(0, 0, 0, 15),
-                            AnchorPoint = Vector2.new(0, 0.5),
-                            BorderSizePixel = 0,
-                            BackgroundTransparency = 1,
-                            Position = UDim2.new(0, 0, 0.5, -2),
-                            AutomaticSize = Enum.AutomaticSize.X
-                        }):AddToTheme({TextColor3 = 'Text'})
-
-                        Library:Create("UIStroke", {
-                            Name = "\0",
-                            Parent = Items["TitleText"].Instance
-                        })
-
                         Items["Canvas"] = Library:Create("Frame", {
                             Name = "\0",
                             Parent = Items["ESPPreview"].Instance,
                             Position = UDim2.new(0, 8, 0, 8),
                             Size = UDim2.new(1, -16, 1, -16),
                             BorderSizePixel = 0,
+                            ClipsDescendants = true,
                             BackgroundColor3 = Library.Theme["Content"]
                         }):AddToTheme({BackgroundColor3 = 'Content'})
-
-                        Library:Create("UIStroke", {
-                            Name = "\0",
-                            Parent = Items["Canvas"].Instance,
-                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                            LineJoinMode = Enum.LineJoinMode.Miter,
-                            Color = Library.Theme["Outline 1"]
-                        }):AddToTheme({Color = 'Outline 1'})
-
-                        Library:Create("UIStroke", {
-                            Name = "\0",
-                            Parent = Items["Canvas"].Instance,
-                            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                            LineJoinMode = Enum.LineJoinMode.Miter,
-                            Color = Library.Theme["Outline 3"],
-                            BorderOffset = UDim.new(0, 1)
-                        }):AddToTheme({Color = 'Outline 3'})
                     end
 
+                    -- Bounding Box (centered)
                     Items["Box"] = Library:Create("Frame", {
                         Name = "\0",
                         Parent = Items["Canvas"].Instance,
                         AnchorPoint = Vector2.new(0.5, 0.5),
                         Position = UDim2.new(0.5, 0, 0.5, 0),
-                        Size = UDim2.new(0, 90, 0, 154),
+                        Size = UDim2.new(0, 108, 0, 174),
                         BackgroundTransparency = 1,
                         BorderSizePixel = 0
+                    })
+
+                    Items["BoxOuterStroke"] = Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["Box"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Color3.fromRGB(0, 0, 0),
+                        Thickness = 2,
+                        Enabled = Preview.State.Box
                     })
 
                     Items["BoxStroke"] = Library:Create("UIStroke", {
@@ -3564,17 +3463,28 @@ do --// UI Source
                         Enabled = Preview.State.Box
                     })
 
-                    Items["Chams"] = Library:Create("Frame", {
+                    -- Box Fill with gradient
+                    Items["BoxFill"] = Library:Create("Frame", {
                         Name = "\0",
                         Parent = Items["Box"].Instance,
-                        Position = UDim2.new(0, 14, 0, 10),
-                        Size = UDim2.new(1, -28, 1, -20),
-                        BackgroundColor3 = Preview.State.ChamsColor,
-                        BackgroundTransparency = Preview.State.ChamsTransparency,
+                        Size = UDim2.new(1, 0, 1, 0),
+                        BackgroundColor3 = Preview.State.BoxFillColor,
+                        BackgroundTransparency = Preview.State.BoxFillTransparency,
                         BorderSizePixel = 0,
-                        Visible = Preview.State.Chams
+                        Visible = Preview.State.BoxFill
                     })
 
+                    Items["BoxFillGradient"] = Library:Create("UIGradient", {
+                        Name = "\0",
+                        Parent = Items["BoxFill"].Instance,
+                        Rotation = Preview.State.BoxFillRotation,
+                        Transparency = NumberSequence.new({
+                            NumberSequenceKeypoint.new(0, 0.25),
+                            NumberSequenceKeypoint.new(1, 0.9)
+                        })
+                    })
+
+                    -- Name (Top, draggable)
                     Items["NameLabel"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.Font,
@@ -3582,36 +3492,32 @@ do --// UI Source
                         Parent = Items["Box"].Instance,
                         AnchorPoint = Vector2.new(0.5, 1),
                         Position = UDim2.new(0.5, 0, 0, -4),
-                        Size = UDim2.new(0, 140, 0, 14),
+                        Size = UDim2.new(0, 110, 0, 15),
                         BackgroundTransparency = 1,
                         Text = Preview.State.NameText,
                         TextColor3 = Preview.State.NameColor,
                         Visible = Preview.State.Name
                     })
+                    Library:Create("UIStroke", { Name = "\0", Parent = Items["NameLabel"].Instance })
 
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["NameLabel"].Instance
-                    })
-
+                    -- Health Bar (Left, draggable)
                     Items["HealthBg"] = Library:Create("Frame", {
                         Name = "\0",
                         Parent = Items["Box"].Instance,
                         AnchorPoint = Vector2.new(1, 0),
                         Position = UDim2.new(0, -5, 0, 0),
-                        Size = UDim2.new(0, 3, 1, 0),
+                        Size = UDim2.new(0, 4, 1, 0),
                         BorderSizePixel = 0,
-                        BackgroundColor3 = Library.Theme["Outline 4"],
+                        BackgroundColor3 = Color3.fromRGB(10, 10, 10),
                         Visible = Preview.State.HealthBar
-                    }):AddToTheme({BackgroundColor3 = 'Outline 4'})
-
+                    })
                     Library:Create("UIStroke", {
                         Name = "\0",
                         Parent = Items["HealthBg"].Instance,
                         ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                        LineJoinMode = Enum.LineJoinMode.Miter,
-                        Color = Library.Theme["Outline 4"]
-                    }):AddToTheme({Color = 'Outline 4'})
+                        Color = Color3.fromRGB(0, 0, 0),
+                        Thickness = 1
+                    })
 
                     Items["HealthFill"] = Library:Create("Frame", {
                         Name = "\0",
@@ -3620,67 +3526,189 @@ do --// UI Source
                         Position = UDim2.new(0, 0, 1, 0),
                         Size = UDim2.new(1, 0, math.clamp(Preview.State.Health / 100, 0, 1), 0),
                         BorderSizePixel = 0,
-                        BackgroundColor3 = Preview.State.HealthColor
+                        BackgroundColor3 = Color3.fromRGB(255, 255, 255)
                     })
 
-                    Items["WeaponLabel"] = Library:Create("TextLabel", {
+                    Library:Create("UIGradient", {
+                        Name = "\0",
+                        Parent = Items["HealthFill"].Instance,
+                        Rotation = 90,
+                        Color = ColorSequence.new({
+                            ColorSequenceKeypoint.new(0, Color3.fromRGB(95, 225, 85)),
+                            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(235, 220, 50)),
+                            ColorSequenceKeypoint.new(1, Color3.fromRGB(220, 50, 50))
+                        })
+                    })
+
+                    -- Health Text (Top-left of bar, draggable)
+                    Items["HealthText"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.Font,
-                        TextSize = Library.FontSize,
+                        TextSize = Library.FontSize - 1,
                         Parent = Items["Box"].Instance,
-                        AnchorPoint = Vector2.new(0.5, 0),
-                        Position = UDim2.new(0.5, 0, 1, 4),
-                        Size = UDim2.new(0, 140, 0, 13),
+                        AnchorPoint = Vector2.new(1, 0),
+                        Position = UDim2.new(0, -11, 0, 0),
+                        Size = UDim2.new(0, 28, 0, 13),
                         BackgroundTransparency = 1,
-                        Text = Preview.State.WeaponText,
-                        TextColor3 = Library.Theme["Text"],
-                        Visible = Preview.State.Weapon
-                    }):AddToTheme({TextColor3 = 'Text'})
+                        TextXAlignment = Enum.TextXAlignment.Right,
+                        Text = tostring(Preview.State.Health),
+                        TextColor3 = Color3.fromRGB(235, 235, 235),
+                        Visible = Preview.State.HealthText
+                    })
+                    Library:Create("UIStroke", { Name = "\0", Parent = Items["HealthText"].Instance })
 
+                    -- Armor Bar (Bottom, draggable)
+                    Items["ArmorBg"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Box"].Instance,
+                        AnchorPoint = Vector2.new(0, 0),
+                        Position = UDim2.new(0, 0, 1, 5),
+                        Size = UDim2.new(1, 0, 0, 4),
+                        BorderSizePixel = 0,
+                        BackgroundColor3 = Color3.fromRGB(10, 10, 10),
+                        Visible = Preview.State.ArmorBar
+                    })
                     Library:Create("UIStroke", {
                         Name = "\0",
-                        Parent = Items["WeaponLabel"].Instance
+                        Parent = Items["ArmorBg"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        Color = Color3.fromRGB(0, 0, 0),
+                        Thickness = 1
                     })
 
+                    Items["ArmorFill"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["ArmorBg"].Instance,
+                        Size = UDim2.new(math.clamp(Preview.State.Armor / 100, 0, 1), 0, 1, 0),
+                        BorderSizePixel = 0,
+                        BackgroundColor3 = Preview.State.ArmorColor
+                    })
+
+                    -- Armor Text (on/below armor bar, draggable)
+                    Items["ArmorText"] = Library:Create("TextLabel", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize - 1,
+                        Parent = Items["Box"].Instance,
+                        AnchorPoint = Vector2.new(0.5, 0),
+                        Position = UDim2.new(0.5, 0, 1, 10),
+                        Size = UDim2.new(0, 60, 0, 13),
+                        BackgroundTransparency = 1,
+                        Text = tostring(Preview.State.Armor) .. "%",
+                        TextColor3 = Color3.fromRGB(235, 235, 235),
+                        Visible = Preview.State.ArmorText
+                    })
+                    Library:Create("UIStroke", { Name = "\0", Parent = Items["ArmorText"].Instance })
+
+                    -- Distance (Bottom, draggable)
                     Items["DistanceLabel"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.Font,
-                        TextSize = Library.FontSize,
+                        TextSize = Library.FontSize - 1,
                         Parent = Items["Box"].Instance,
                         AnchorPoint = Vector2.new(0.5, 0),
-                        Position = UDim2.new(0.5, 0, 1, 17),
-                        Size = UDim2.new(0, 140, 0, 13),
+                        Position = UDim2.new(0.5, 0, 1, 24),
+                        Size = UDim2.new(0, 90, 0, 13),
                         BackgroundTransparency = 1,
-                        Text = Preview.State.DistanceText,
-                        TextColor3 = Library.Theme["Inactive Text"],
+                        Text = Preview.State.DistanceText .. Preview.State.DistanceEnding,
+                        TextColor3 = Color3.fromRGB(220, 220, 220),
                         Visible = Preview.State.Distance
-                    }):AddToTheme({TextColor3 = 'Inactive Text'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["DistanceLabel"].Instance
                     })
+                    Library:Create("UIStroke", { Name = "\0", Parent = Items["DistanceLabel"].Instance })
 
+                    -- Weapon (Bottom, draggable)
+                    Items["WeaponLabel"] = Library:Create("TextLabel", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize - 1,
+                        Parent = Items["Box"].Instance,
+                        AnchorPoint = Vector2.new(0.5, 0),
+                        Position = UDim2.new(0.5, 0, 1, 38),
+                        Size = UDim2.new(0, 90, 0, 13),
+                        BackgroundTransparency = 1,
+                        Text = Preview.State.WeaponText,
+                        TextColor3 = Color3.fromRGB(220, 220, 220),
+                        Visible = Preview.State.Weapon
+                    })
+                    Library:Create("UIStroke", { Name = "\0", Parent = Items["WeaponLabel"].Instance })
+
+                    -- Flags (Right, draggable)
                     Items["FlagsLabel"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.Font,
                         TextSize = Library.FontSize - 1,
                         Parent = Items["Box"].Instance,
                         Position = UDim2.new(1, 6, 0, 0),
-                        Size = UDim2.new(0, 46, 0, 50),
+                        Size = UDim2.new(0, 54, 0, 36),
                         BackgroundTransparency = 1,
                         Text = Preview.State.FlagsText,
-                        TextColor3 = Library.Theme["Text"],
+                        TextColor3 = Color3.fromRGB(235, 235, 235),
                         TextXAlignment = Enum.TextXAlignment.Left,
                         TextYAlignment = Enum.TextYAlignment.Top,
                         Visible = Preview.State.Flags
-                    }):AddToTheme({TextColor3 = 'Text'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["FlagsLabel"].Instance
                     })
+                    Library:Create("UIStroke", { Name = "\0", Parent = Items["FlagsLabel"].Instance })
 
+                    -- Make preview elements draggable inside the canvas
+                    local DraggableMap = {
+                        Name = Items["NameLabel"].Instance,
+                        HealthBar = Items["HealthBg"].Instance,
+                        HealthText = Items["HealthText"].Instance,
+                        ArmorBar = Items["ArmorBg"].Instance,
+                        ArmorText = Items["ArmorText"].Instance,
+                        Distance = Items["DistanceLabel"].Instance,
+                        Weapon = Items["WeaponLabel"].Instance,
+                        Flags = Items["FlagsLabel"].Instance,
+                    }
+
+                    local ActiveDrag = nil
+                    local DragStartPos = nil
+                    local ElementStartPos = nil
+
+                    for Key, GuiObj in DraggableMap do
+                        Preview.DefaultPositions[Key] = GuiObj.Position
+                        Preview.Offsets[Key] = Vector2.new(0, 0)
+                        GuiObj.Active = true
+
+                        Library:Connect(GuiObj.InputBegan, function(Input)
+                            if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+                                ActiveDrag = { Key = Key, Obj = GuiObj }
+                                DragStartPos = Input.Position
+                                ElementStartPos = GuiObj.Position
+                            end
+                        end)
+                    end
+
+                    Library:Connect(UserInputService.InputChanged, function(Input)
+                        if not ActiveDrag then
+                            return
+                        end
+                        if Input.UserInputType ~= Enum.UserInputType.MouseMovement and Input.UserInputType ~= Enum.UserInputType.Touch then
+                            return
+                        end
+
+                        local Delta = Input.Position - DragStartPos
+                        local DefaultPos = Preview.DefaultPositions[ActiveDrag.Key]
+                        local NewOffsetX = math.clamp(ElementStartPos.X.Offset + Delta.X, -90, 90)
+                        local NewOffsetY = math.clamp(ElementStartPos.Y.Offset + Delta.Y, -90, 90)
+
+                        ActiveDrag.Obj.Position = UDim2.new(
+                            ElementStartPos.X.Scale, NewOffsetX,
+                            ElementStartPos.Y.Scale, NewOffsetY
+                        )
+
+                        local RelOffset = Vector2.new(NewOffsetX - DefaultPos.X.Offset, NewOffsetY - DefaultPos.Y.Offset)
+                        Preview.Offsets[ActiveDrag.Key] = RelOffset
+                        Library:SafeCall(Preview.OnOffsetChanged, ActiveDrag.Key, RelOffset)
+                    end)
+
+                    Library:Connect(UserInputService.InputEnded, function(Input)
+                        if ActiveDrag and (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
+                            ActiveDrag = nil
+                        end
+                    end)
+
+                    Preview.DraggableMap = DraggableMap
                     Preview.Items = Items
                 end
 
@@ -3688,12 +3716,19 @@ do --// UI Source
                     Preview.State[Element] = Value
                     if Element == "Box" then
                         Items["BoxStroke"].Instance.Enabled = Value
-                    elseif Element == "Chams" then
-                        Items["Chams"].Instance.Visible = Value
+                        Items["BoxOuterStroke"].Instance.Enabled = Value
+                    elseif Element == "BoxFill" or Element == "Chams" then
+                        Items["BoxFill"].Instance.Visible = Value
                     elseif Element == "Name" then
                         Items["NameLabel"].Instance.Visible = Value
                     elseif Element == "HealthBar" then
                         Items["HealthBg"].Instance.Visible = Value
+                    elseif Element == "HealthText" then
+                        Items["HealthText"].Instance.Visible = Value
+                    elseif Element == "ArmorBar" then
+                        Items["ArmorBg"].Instance.Visible = Value
+                    elseif Element == "ArmorText" then
+                        Items["ArmorText"].Instance.Visible = Value
                     elseif Element == "Weapon" then
                         Items["WeaponLabel"].Instance.Visible = Value
                     elseif Element == "Distance" then
@@ -3707,26 +3742,74 @@ do --// UI Source
                     if Element == "Box" then
                         Preview.State.BoxColor = Color
                         Items["BoxStroke"].Instance.Color = Color
-                    elseif Element == "Chams" then
-                        Preview.State.ChamsColor = Color
-                        Items["Chams"].Instance.BackgroundColor3 = Color
+                    elseif Element == "BoxFill" or Element == "Chams" then
+                        Preview.State.BoxFillColor = Color
+                        Items["BoxFill"].Instance.BackgroundColor3 = Color
                         if Alpha ~= nil then
-                            Preview.State.ChamsTransparency = 1 - Alpha
-                            Items["Chams"].Instance.BackgroundTransparency = 1 - Alpha
+                            Preview.State.BoxFillTransparency = 1 - Alpha
+                            Items["BoxFill"].Instance.BackgroundTransparency = 1 - Alpha
                         end
                     elseif Element == "Name" then
                         Preview.State.NameColor = Color
                         Items["NameLabel"].Instance.TextColor3 = Color
-                    elseif Element == "HealthBar" then
-                        Preview.State.HealthColor = Color
-                        Items["HealthFill"].Instance.BackgroundColor3 = Color
+                    elseif Element == "ArmorBar" then
+                        Preview.State.ArmorColor = Color
+                        Items["ArmorFill"].Instance.BackgroundColor3 = Color
+                    elseif Element == "Distance" then
+                        Items["DistanceLabel"].Instance.TextColor3 = Color
+                    elseif Element == "Weapon" then
+                        Items["WeaponLabel"].Instance.TextColor3 = Color
+                    elseif Element == "Flags" then
+                        Items["FlagsLabel"].Instance.TextColor3 = Color
                     end
+                end
+
+                function Preview:SetFillRotation(Degrees)
+                    Preview.State.BoxFillRotation = Degrees
+                    Items["BoxFillGradient"].Instance.Rotation = Degrees
                 end
 
                 function Preview:SetHealth(Percent)
                     Percent = math.clamp(Percent, 0, 100)
                     Preview.State.Health = Percent
                     Items["HealthFill"]:Tween({Size = UDim2.new(1, 0, Percent / 100, 0)})
+                    Items["HealthText"].Instance.Text = tostring(math.floor(Percent))
+                end
+
+                function Preview:SetArmor(Percent)
+                    Percent = math.clamp(Percent, 0, 100)
+                    Preview.State.Armor = Percent
+                    Items["ArmorFill"]:Tween({Size = UDim2.new(Percent / 100, 0, 1, 0)})
+                    Items["ArmorText"].Instance.Text = tostring(math.floor(Percent)) .. "%"
+                end
+
+                function Preview:SetDistanceEnding(Ending)
+                    Preview.State.DistanceEnding = tostring(Ending or "")
+                    Items["DistanceLabel"].Instance.Text = Preview.State.DistanceText .. Preview.State.DistanceEnding
+                end
+
+                function Preview:SetOffset(Element, OffsetX, OffsetY)
+                    local GuiObj = Preview.DraggableMap[Element]
+                    local DefaultPos = Preview.DefaultPositions[Element]
+                    if not GuiObj or not DefaultPos then
+                        return
+                    end
+                    GuiObj.Position = UDim2.new(
+                        DefaultPos.X.Scale, DefaultPos.X.Offset + OffsetX,
+                        DefaultPos.Y.Scale, DefaultPos.Y.Offset + OffsetY
+                    )
+                    Preview.Offsets[Element] = Vector2.new(OffsetX, OffsetY)
+                end
+
+                function Preview:GetOffsets()
+                    return Preview.Offsets
+                end
+
+                function Preview:ResetLayout()
+                    for Key, GuiObj in Preview.DraggableMap do
+                        GuiObj.Position = Preview.DefaultPositions[Key]
+                        Preview.Offsets[Key] = Vector2.new(0, 0)
+                    end
                 end
 
                 function Preview:SetVisibility(Bool)
