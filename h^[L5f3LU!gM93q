@@ -21,6 +21,29 @@ do
     local GuiInset = GuiService:GetGuiInset().Y
     local Mouse = cloneref(LocalPlayer:GetMouse())
 
+    local clamp = math.clamp
+    local floor = math.floor
+    local max = math.max
+    local abs = math.abs
+    local sin = math.sin
+    local cos = math.cos
+    local tan = math.tan
+    local rad = math.rad
+    local huge = math.huge
+    local tinsert = table.insert
+    local tclear = table.clear
+    local tremove = table.remove
+    local Instance_new = Instance.new
+    local UDim2_new = UDim2.new
+    local UDim2_fromOffset = UDim2.fromOffset
+    local UDim2_fromScale = UDim2.fromScale
+    local Vector2_new = Vector2.new
+    local Vector3_new = Vector3.new
+    local CFrame_new = CFrame.new
+    local Color3_fromRGB = Color3.fromRGB
+    local Color3_fromHSV = Color3.fromHSV
+    local TweenInfo_new = TweenInfo.new
+
     Library = {
         Flags = { },
         MenuKeybind = tostring(Enum.KeyCode.X),
@@ -209,7 +232,24 @@ do
 
         local CachedTweenInfo = nil
         local CachedAnimKey = ""
+        local CachedQuartInfo = nil
+        local CachedQuartTime = -1
+        local DragTweenInfo = TweenInfo_new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+        local NotifTweenInfo = TweenInfo_new(0.8, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
         local OriginalTransparencies = setmetatable({ }, { __mode = "k" })
+        local ActiveFadeTokens = setmetatable({ }, { __mode = "k" })
+
+        local TweenPropsByClass = {
+            Frame = { "BackgroundTransparency" },
+            TextLabel = { "TextTransparency", "BackgroundTransparency" },
+            TextButton = { "TextTransparency", "BackgroundTransparency" },
+            ImageLabel = { "BackgroundTransparency", "ImageTransparency" },
+            ImageButton = { "BackgroundTransparency", "ImageTransparency" },
+            ViewportFrame = { "ImageTransparency", "BackgroundTransparency" },
+            ScrollingFrame = { "BackgroundTransparency", "ScrollBarImageTransparency" },
+            TextBox = { "TextTransparency", "BackgroundTransparency" },
+            UIStroke = { "Transparency" },
+        }
 
         local function SetCachedTransparency(Object, Property, Value)
             if not Object then return end
@@ -224,7 +264,7 @@ do
             local Key = Library.Animation.Time .. "|" .. Library.Animation.Style .. "|" .. Library.Animation.Direction
             if Key ~= CachedAnimKey or not CachedTweenInfo then
                 CachedAnimKey = Key
-                CachedTweenInfo = TweenInfo.new(
+                CachedTweenInfo = TweenInfo_new(
                     Library.Animation.Time,
                     Enum.EasingStyle[Library.Animation.Style],
                     Enum.EasingDirection[Library.Animation.Direction]
@@ -233,20 +273,29 @@ do
             return CachedTweenInfo
         end
 
+        local function GetQuartTweenInfo()
+            local T = Library.Animation.Time
+            if T ~= CachedQuartTime or not CachedQuartInfo then
+                CachedQuartTime = T
+                CachedQuartInfo = TweenInfo_new(T, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+            end
+            return CachedQuartInfo
+        end
+
         Library.Exit = function(Self)
             for _, Connection in Library.Connections do
                 if Connection.Connected then
                     Connection:Disconnect()
                 end
             end
-            table.clear(Library.Connections)
+            tclear(Library.Connections)
 
             for _, Thread in Library.Threads do
                 if coroutine.status(Thread) ~= "dead" then
                     pcall(task.cancel, Thread)
                 end
             end
-            table.clear(Library.Threads)
+            tclear(Library.Threads)
 
             if Self.Holder and Self.Holder.Instance then
                 Self.Holder.Instance:Destroy()
@@ -261,34 +310,29 @@ do
         end
 
         Library.Create = function(Self, Class, Properties)
-            local Data = {
-                Class = Class,
-                Properties = Properties,
-                Instance = Instance.new(Class)
-            }
-
-            for Index, Property in Properties do
-                if Property == "FontFace" then
-                    Data.Instance[Property] = Library.Font
-                elseif Property == "TextSize" then
-                    Data.Instance[Property] = Library.FontSize
-                elseif Property == "Name" then
-                    Data.Instance[Property] = "\0"
-                elseif Class == "TextButton" and Property == "AutoButtonColor" then
-                    Data.Instance[Property] = false
-                elseif Class == "TextButton" and Property == "Text" then
-                    Data.Instance[Property] = ""
+            local Inst = Instance_new(Class)
+            local ParentVal = nil
+            for Index, Value in Properties do
+                if Index == "Parent" then
+                    ParentVal = Value
                 else
-                    Data.Instance[Index] = Property
+                    Inst[Index] = Value
                 end
             end
+            if ParentVal ~= nil then
+                Inst.Parent = ParentVal
+            end
 
-            return setmetatable(Data, Library)
+            return setmetatable({
+                Class = Class,
+                Properties = Properties,
+                Instance = Inst
+            }, Library)
         end
 
         Library.Thread = function(Self, Function)
             local NewThread = task.spawn(Function)
-            table.insert(Library.Threads, NewThread)
+            tinsert(Library.Threads, NewThread)
             return NewThread
         end
 
@@ -309,11 +353,11 @@ do
                 Connection = Signal:Connect(Callback)
             end
 
-            table.insert(Library.Connections, Connection)
+            tinsert(Library.Connections, Connection)
             return Connection
         end
 
-        Library.Tween = function(Self, Properties, Info, IsRawItem)
+        Library.Tween = function(Self, Properties, Info, IsRawItem, SkipStroke)
             local Object = Self.Instance or IsRawItem
             if not Object then
                 return
@@ -323,7 +367,7 @@ do
             local NewTween = TweenService:Create(Object, Info, Properties)
             NewTween:Play()
 
-            if Object:IsA("TextLabel") and Properties.TextTransparency ~= nil then
+            if not SkipStroke and Object.ClassName == "TextLabel" and Properties.TextTransparency ~= nil then
                 local Stroke = Object:FindFirstChildOfClass("UIStroke")
                 if Stroke then
                     TweenService:Create(Stroke, Info, {
@@ -337,24 +381,10 @@ do
 
         Library.GetTweenProperty = function(Self, IsRawItem)
             local Object = Self.Instance or IsRawItem
-
             if not Object then
-                return { }
+                return nil
             end
-
-            if Object:IsA("Frame") then
-                return { "BackgroundTransparency" }
-            elseif Object:IsA("TextLabel") or Object:IsA("TextButton") then
-                return { "TextTransparency", "BackgroundTransparency" }
-            elseif Object:IsA("ImageLabel") or Object:IsA("ImageButton") then
-                return { "BackgroundTransparency", "ImageTransparency" }
-            elseif Object:IsA("ScrollingFrame") then
-                return { "BackgroundTransparency", "ScrollBarImageTransparency" }
-            elseif Object:IsA("TextBox") then
-                return { "TextTransparency", "BackgroundTransparency" }
-            elseif Object:IsA("UIStroke") then
-                return { "Transparency" }
-            end
+            return TweenPropsByClass[Object.ClassName]
         end
 
         Library.Fade = function(Self, Property, Visibility, IsRawItem)
@@ -369,18 +399,23 @@ do
                 OriginalTransparencies[Object] = Cache
             end
 
-            if Cache[Property] == nil then
-                Cache[Property] = Object[Property]
+            local OldTransparency = Cache[Property]
+            if OldTransparency == nil then
+                OldTransparency = Object[Property]
+                Cache[Property] = OldTransparency
             end
 
-            local OldTransparency = Cache[Property]
+            if OldTransparency >= 0.999 then
+                return nil
+            end
+
             if Visibility then
                 Object[Property] = 1
             end
 
             local NewTween = Library:Tween({
                 [Property] = Visibility and OldTransparency or 1
-            }, nil, Object)
+            }, nil, Object, true)
 
             if not Visibility and NewTween then
                 NewTween.Completed:Once(function()
@@ -394,28 +429,92 @@ do
         end
 
         Library.FadeDescendants = function(Self, Visibility, Callback)
-            if Visibility then
-                Self.Instance.Visible = true
+            local Root = Self.Instance
+            if not Root then
+                return
             end
 
-            local LastTween
-            local Children = Self.Instance:GetDescendants()
-            table.insert(Children, Self.Instance)
+            local Token = (ActiveFadeTokens[Root] or 0) + 1
+            ActiveFadeTokens[Root] = Token
 
-            for _, Child in Children do
-                local TransparencyProperty = Library:GetTweenProperty(Child)
-                if TransparencyProperty then
-                    for _, Property in TransparencyProperty do
-                        LastTween = Library:Fade(Property, Visibility, Child)
+            if Visibility then
+                Root.Visible = true
+            end
+
+            local Info = GetDefaultTweenInfo()
+            local Instant = Info.Time <= 0.005
+            local Children = Root:GetDescendants()
+            tinsert(Children, Root)
+
+            local RestoreList = nil
+            if not Visibility then
+                RestoreList = { }
+            end
+
+            local LastTween = nil
+
+            for i = 1, #Children do
+                local Child = Children[i]
+                local Props = TweenPropsByClass[Child.ClassName]
+                if Props then
+                    local Cache = OriginalTransparencies[Child]
+                    if not Cache then
+                        Cache = { }
+                        OriginalTransparencies[Child] = Cache
+                    end
+
+                    local Goals = nil
+                    for j = 1, #Props do
+                        local Prop = Props[j]
+                        local Orig = Cache[Prop]
+                        if Orig == nil then
+                            Orig = Child[Prop]
+                            Cache[Prop] = Orig
+                        end
+
+                        if Orig < 0.999 then
+                            if Instant then
+                                Child[Prop] = Visibility and Orig or 1
+                            else
+                                if Visibility then
+                                    Child[Prop] = 1
+                                end
+                                if not Goals then
+                                    Goals = { }
+                                end
+                                Goals[Prop] = Visibility and Orig or 1
+                            end
+                            if RestoreList then
+                                tinsert(RestoreList, { Child, Prop, Orig })
+                            end
+                        end
+                    end
+
+                    if Goals then
+                        local Tw = TweenService:Create(Child, Info, Goals)
+                        Tw:Play()
+                        LastTween = Tw
                     end
                 end
             end
 
             local function Finish()
+                if ActiveFadeTokens[Root] ~= Token then
+                    return
+                end
+                Root.Visible = Visibility
+                if RestoreList then
+                    for i = 1, #RestoreList do
+                        local Entry = RestoreList[i]
+                        local Obj = Entry[1]
+                        if Obj and Obj.Parent then
+                            Obj[Entry[2]] = Entry[3]
+                        end
+                    end
+                end
                 if Callback and type(Callback) == "function" then
                     Callback()
                 end
-                Self.Instance.Visible = Visibility
             end
 
             if LastTween then
@@ -446,7 +545,7 @@ do
                 NewX = math.clamp(NewX, 0, ScreenSize.X - GuiSize.X)
                 NewY = math.clamp(NewY, 0, ScreenSize.Y - GuiSize.Y)
 
-                Self:Tween({Position = UDim2.new(0, NewX, 0, NewY)}, TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out))
+                Self:Tween({Position = UDim2_new(0, NewX, 0, NewY)}, DragTweenInfo)
             end
 
             local InputChanged
@@ -636,16 +735,16 @@ do
         end
 
         Library.IsMouseOverFrame = function(Self)
-            if not Self.Instance then
-                return
+            local Object = Self.Instance
+            if not Object then
+                return false
             end
 
-            local Object = Self.Instance
+            local MX, MY = Mouse.X, Mouse.Y
+            local Pos = Object.AbsolutePosition
+            local Size = Object.AbsoluteSize
 
-            local MousePosition = Vector2.new(Mouse.X, Mouse.Y)
-
-            return MousePosition.X >= Object.AbsolutePosition.X and MousePosition.X <= Object.AbsolutePosition.X + Object.AbsoluteSize.X
-            and MousePosition.Y >= Object.AbsolutePosition.Y and MousePosition.Y <= Object.AbsolutePosition.Y + Object.AbsoluteSize.Y
+            return MX >= Pos.X and MX <= Pos.X + Size.X and MY >= Pos.Y and MY <= Pos.Y + Size.Y
         end
 
         Library.SafeCall = function(Self, Function, ...)
@@ -1200,7 +1299,7 @@ do
                     table.insert(Descendants, ColorpickerWindow)
 
                     for Index, Value in Descendants do
-                        if not Value.ClassName:find("UI") then
+                        if Value:IsA("GuiObject") then
                             if IsSettings then
                                 Value.ZIndex = Colorpicker.IsOpen and Library.ZIndexOrder.ColorpickerWindow + 4 or 1
                             else
@@ -1227,7 +1326,7 @@ do
                     local SlideX = math.clamp((Input.Position.X - Items["Palette"].Instance.AbsolutePosition.X) / Items["Palette"].Instance.AbsoluteSize.X, 0, 0.99)
                     local SlideY = math.clamp((Input.Position.Y - Items["Palette"].Instance.AbsolutePosition.Y) / Items["Palette"].Instance.AbsoluteSize.Y, 0, 0.99)
 
-                    Items["PaletteDragger"]:Tween({Position = UDim2.new(SlideX, 0, SlideY, 0)}, TweenInfo.new(Library.Animation.Time, Enum.EasingStyle.Quart, Enum.EasingDirection.Out))
+                    Items["PaletteDragger"]:Tween({Position = UDim2.new(SlideX, 0, SlideY, 0)}, GetQuartTweenInfo())
                     Colorpicker:Update()
                 end
 
@@ -1245,7 +1344,7 @@ do
 
                     Colorpicker.Hue = ValueY
 
-                    Items["HueDragger"]:Tween({Position = UDim2.new(0, 0, SlideY, 0)}, TweenInfo.new(Library.Animation.Time, Enum.EasingStyle.Quart, Enum.EasingDirection.Out))
+                    Items["HueDragger"]:Tween({Position = UDim2.new(0, 0, SlideY, 0)}, GetQuartTweenInfo())
                     Colorpicker:Update()
                 end
 
@@ -1263,7 +1362,7 @@ do
 
                     local SlideX = math.clamp((Input.Position.X - Items["Alpha"].Instance.AbsolutePosition.X) / Items["Alpha"].Instance.AbsoluteSize.X, 0, 0.985)
 
-                    Items["AlphaDragger"]:Tween({Position = UDim2.new(SlideX, 0, 0, 0)}, TweenInfo.new(Library.Animation.Time, Enum.EasingStyle.Quart, Enum.EasingDirection.Out))
+                    Items["AlphaDragger"]:Tween({Position = UDim2.new(SlideX, 0, 0, 0)}, GetQuartTweenInfo())
                     Colorpicker:Update(true)
                 end
 
@@ -1286,9 +1385,9 @@ do
 
                     local HuePositionY = math.clamp(Colorpicker.Hue, 0, 0.99)
 
-                    Items["PaletteDragger"]:Tween({Position = UDim2.new(PaletteValueX, 0, PaletteValueY, 0)}, TweenInfo.new(Library.Animation.Time, Enum.EasingStyle.Quart, Enum.EasingDirection.Out))
-                    Items["HueDragger"]:Tween({Position = UDim2.new(0, 0, HuePositionY, 0)}, TweenInfo.new(Library.Animation.Time, Enum.EasingStyle.Quart, Enum.EasingDirection.Out))
-                    Items["AlphaDragger"]:Tween({Position = UDim2.new(AlphaPositionX, 0, 0, 0)}, TweenInfo.new(Library.Animation.Time, Enum.EasingStyle.Quart, Enum.EasingDirection.Out))
+                    Items["PaletteDragger"]:Tween({Position = UDim2.new(PaletteValueX, 0, PaletteValueY, 0)}, GetQuartTweenInfo())
+                    Items["HueDragger"]:Tween({Position = UDim2.new(0, 0, HuePositionY, 0)}, GetQuartTweenInfo())
+                    Items["AlphaDragger"]:Tween({Position = UDim2.new(AlphaPositionX, 0, 0, 0)}, GetQuartTweenInfo())
                     Colorpicker:Update()
                 end
 
@@ -1541,7 +1640,7 @@ do
                     table.insert(Descendants, KeybindWindow)
 
                     for Index, Value in Descendants do
-                        if not Value.ClassName:find("UI") then
+                        if Value:IsA("GuiObject") then
                             if IsSettings then
                                 Value.ZIndex = Keybind.IsOpen and Library.ZIndexOrder.KeybindWindow or 1
                             else
@@ -2944,22 +3043,31 @@ do
                         updateHealth(Target.Character.Humanoid.Health)
                     end)
 
-                    HealthConnection = Target.Character.Humanoid.HealthChanged:Connect(function(Health)
-                        updateHealth(Health)
-                    end)
+                    local Char = Target.Character
+                    local Hum = Char and Char:FindFirstChildOfClass("Humanoid")
+                    if Hum then
+                        HealthConnection = Library:Connect(Hum.HealthChanged, updateHealth)
+                    end
 
-                    DistanceConnection = RunService.RenderStepped:Connect(function()
-                        pcall(function()
-                            if not Target or not Target.Character then return end
-                            local targetRoot = Target.Character:FindFirstChild('HumanoidRootPart')
-                            local targetHuman = Target.Character:FindFirstChildOfClass('Humanoid')
-                            if not targetRoot or not targetHuman or targetHuman.Health <= 0 then return end
-                            if not LocalPlayer.Character then return end
-                            local localRoot = LocalPlayer.Character:FindFirstChild('HumanoidRootPart')
-                            if not localRoot then return end
-                            local Distance = math.floor((localRoot.Position - targetRoot.Position).Magnitude)
+                    local Elapsed = 0
+                    local LastDist = -1
+                    DistanceConnection = Library:Connect(RunService.Heartbeat, function(dt)
+                        Elapsed = Elapsed + dt
+                        if Elapsed < 0.1 then return end
+                        Elapsed = 0
+
+                        local tChar = Target and Target.Character
+                        local lChar = LocalPlayer.Character
+                        if not tChar or not lChar then return end
+                        local targetRoot = tChar:FindFirstChild("HumanoidRootPart")
+                        local localRoot = lChar:FindFirstChild("HumanoidRootPart")
+                        if not targetRoot or not localRoot then return end
+
+                        local Distance = floor((localRoot.Position - targetRoot.Position).Magnitude)
+                        if Distance ~= LastDist then
+                            LastDist = Distance
                             Items["Distance"].Instance.Text = Distance .. " st"
-                        end)
+                        end
                     end)
                 end
 
@@ -3066,7 +3174,7 @@ do
                 task.wait()
                 Items["Notification"].Instance.Size = UDim2.new(0, 0, 0, Size.Y)
 
-                local Info = TweenInfo.new(1, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out, 0, false, 0)
+                local Info = NotifTweenInfo
 
                 Library:Thread(function()
                     for Index, Value in Items do
@@ -3316,22 +3424,18 @@ do
                     Window.Items = Items
                 end
 
-                local Debounce = false
-
                 function Window:SetOpen(Bool)
-                    if Debounce then
+                    if Window.IsOpen == Bool then
                         return
                     end
 
-                    Debounce = true
-
                     Window.IsOpen = Bool
-                    Items["MainFrame"]:FadeDescendants(Bool, function()
-                        Debounce = false
-                    end)
+                    Items["MainFrame"]:FadeDescendants(Bool)
 
-                    for Index, Value in Library.OpenFrames do
-                        Value:SetOpen(false)
+                    if not Bool then
+                        for Index, Value in Library.OpenFrames do
+                            Value:SetOpen(false)
+                        end
                     end
                 end
 
@@ -3915,7 +4019,11 @@ do
                         end
                     end
 
-                    local function UpdateCameraAndBox()
+                    local HalfH = tan(rad(Camera.FieldOfView * 0.5))
+                    local ZeroVec = Vector3_new(0, 0, 0)
+                    local LastVpW, LastVpH, LastYaw, LastRigY = -1, -1, -999, -1
+
+                    local function UpdateCameraAndBox(Force)
                         local CanvasInst = Items["Canvas"].Instance
                         local vpW = CanvasInst.AbsoluteSize.X
                         local vpH = CanvasInst.AbsoluteSize.Y
@@ -3924,27 +4032,32 @@ do
                             vpH = Preview.Height - 4
                         end
 
-                        local HalfH = math.tan(math.rad(Camera.FieldOfView * 0.5))
+                        if not Force and vpW == LastVpW and vpH == LastVpH and RigYaw == LastYaw and RigSize.Y == LastRigY then
+                            return
+                        end
+                        LastVpW, LastVpH, LastYaw, LastRigY = vpW, vpH, RigYaw, RigSize.Y
+
                         local Aspect = vpW / vpH
                         local HalfW = HalfH * Aspect
 
                         local DistY = (RigSize.Y / 0.58) / (2 * HalfH) + (RigSize.Z * 0.5)
                         local DistX = (RigSize.X / 0.58) / (2 * HalfW) + (RigSize.Z * 0.5)
-                        CamDist = math.max(DistY, DistX)
+                        CamDist = max(DistY, DistX)
 
-                        Camera.CFrame = CFrame.new(
-                            Vector3.new(math.sin(RigYaw) * CamDist, 0, math.cos(RigYaw) * CamDist),
-                            Vector3.new(0, 0, 0)
+                        local CamCF = CFrame_new(
+                            Vector3_new(sin(RigYaw) * CamDist, 0, cos(RigYaw) * CamDist),
+                            ZeroVec
                         )
+                        Camera.CFrame = CamCF
 
                         local hx, hy, hz = RigSize.X * 0.5, RigSize.Y * 0.5, RigSize.Z * 0.5
-                        local minX, minY = math.huge, math.huge
-                        local maxX, maxY = -math.huge, -math.huge
+                        local minX, minY = huge, huge
+                        local maxX, maxY = -huge, -huge
 
                         for sx = -1, 1, 2 do
                             for sy = -1, 1, 2 do
                                 for sz = -1, 1, 2 do
-                                    local LocalP = Camera.CFrame:PointToObjectSpace(Vector3.new(sx * hx, sy * hy, sz * hz))
+                                    local LocalP = CamCF:PointToObjectSpace(Vector3_new(sx * hx, sy * hy, sz * hz))
                                     local Depth = -LocalP.Z
                                     if Depth > 0.01 then
                                         local px = (0.5 + 0.5 * (LocalP.X / (Depth * HalfW))) * vpW
@@ -3959,13 +4072,12 @@ do
                         end
 
                         if minX < maxX and minY < maxY then
-                            local Pad = 2
-                            local bx = math.floor(minX) - Pad
-                            local by = math.floor(minY) - Pad
-                            local bw = math.max(math.floor(maxX - minX) + Pad * 2, 16)
-                            local bh = math.max(math.floor(maxY - minY) + Pad * 2, 16)
-                            Items["Box"].Instance.Position = UDim2.fromOffset(bx, by)
-                            Items["Box"].Instance.Size = UDim2.fromOffset(bw, bh)
+                            local bx = floor(minX) - 2
+                            local by = floor(minY) - 2
+                            local bw = max(floor(maxX - minX) + 4, 16)
+                            local bh = max(floor(maxY - minY) + 4, 16)
+                            Items["Box"].Instance.Position = UDim2_fromOffset(bx, by)
+                            Items["Box"].Instance.Size = UDim2_fromOffset(bw, bh)
                             UpdateHealthFillGeometry()
                         end
                     end
@@ -3997,7 +4109,7 @@ do
                             local Offset = Vector3.new(0, 0, 0) - CF.Position
                             CharacterModel:PivotTo(CharacterModel:GetPivot() + Offset)
                             RigSize = Size
-                            UpdateCameraAndBox()
+                            UpdateCameraAndBox(true)
                             Preview:RefreshLayout()
                         end
                     end)
@@ -5346,7 +5458,7 @@ do
                 function Slider:Set(Value)
                     Slider.Value = Library:Round(math.clamp(Value, Slider.Min, Slider.Max), Slider.Decimals)
 
-                    Items["Accent"]:Tween({Size = UDim2.new((Slider.Value - Slider.Min) / (Slider.Max - Slider.Min), 0, 1, 0)}, TweenInfo.new(Library.Animation.Time, Enum.EasingStyle.Quart, Enum.EasingDirection.Out))
+                    Items["Accent"]:Tween({Size = UDim2.new((Slider.Value - Slider.Min) / (Slider.Max - Slider.Min), 0, 1, 0)}, GetQuartTweenInfo())
                     Items["Value"].Instance.Text = string.format("%s%s", Slider.Value, Slider.Suffix)
 
                     Flags[Slider.Flag] = Slider.Value
@@ -5802,7 +5914,7 @@ do
                     table.insert(Descendants, OptionHolder)
 
                     for Index, Value in Descendants do
-                        if not Value.ClassName:find("UI") then
+                        if Value:IsA("GuiObject") then
                             if not Params.Parent then
                                 Value.ZIndex = Dropdown.IsOpen and Library.ZIndexOrder.OptionHolder or 1
                             else
