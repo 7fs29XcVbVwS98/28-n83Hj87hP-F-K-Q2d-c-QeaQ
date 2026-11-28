@@ -3596,7 +3596,8 @@ do --// UI Source
                     local Camera = Instance.new("Camera")
                     Camera.Name = "\0"
                     Camera.FieldOfView = 35
-                    Camera.CFrame = CFrame.new(Vector3.new(0, 0.25, 8.2), Vector3.new(0, 0.15, 0))
+                    local CamDist = 12
+                    Camera.CFrame = CFrame.new(Vector3.new(0, 0, CamDist), Vector3.new(0, 0, 0))
                     Camera.Parent = Items["Viewport"].Instance
                     Items["Viewport"].Instance.CurrentCamera = Camera
 
@@ -3628,8 +3629,13 @@ do --// UI Source
                             local Offset = Vector3.new(0, 0, 0) - CF.Position
                             CharacterModel:PivotTo(CharacterModel:GetPivot() + Offset)
 
-                            local CamDist = math.max(Size.Y * 1.45, 7.5)
-                            Camera.CFrame = CFrame.new(Vector3.new(0, 0.15, CamDist), Vector3.new(0, 0, 0))
+                            -- Fit both height and width inside the 96x154 ViewportFrame with margin
+                            local HalfTan = math.tan(math.rad(Camera.FieldOfView * 0.5))
+                            local Aspect = 96 / 154
+                            local DistY = (Size.Y * 1.15) / (2 * HalfTan)
+                            local DistX = (Size.X * 1.2) / (2 * HalfTan * Aspect)
+                            CamDist = math.max(DistY, DistX, 11.5)
+                            Camera.CFrame = CFrame.new(Vector3.new(0, 0, CamDist), Vector3.new(0, 0, 0))
                         end
                     end)
 
@@ -3946,10 +3952,9 @@ do --// UI Source
                             local dx = Input.Position.X - LastRotX
                             LastRotX = Input.Position.X
                             RigYaw = RigYaw + math.rad(dx * 0.9)
-                            local Dist = 8.2
                             Camera.CFrame = CFrame.new(
-                                Vector3.new(math.sin(RigYaw) * Dist, 0.25, math.cos(RigYaw) * Dist),
-                                Vector3.new(0, 0.15, 0)
+                                Vector3.new(math.sin(RigYaw) * CamDist, 0, math.cos(RigYaw) * CamDist),
+                                Vector3.new(0, 0, 0)
                             )
                         end
                     end)
