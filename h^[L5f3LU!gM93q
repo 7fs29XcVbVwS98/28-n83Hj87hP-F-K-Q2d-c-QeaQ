@@ -3596,7 +3596,7 @@ do --// UI Source
                     local Camera = Instance.new("Camera")
                     Camera.Name = "\0"
                     Camera.FieldOfView = 35
-                    local CamDist = 12
+                    local CamDist = 20
                     Camera.CFrame = CFrame.new(Vector3.new(0, 0, CamDist), Vector3.new(0, 0, 0))
                     Camera.Parent = Items["Viewport"].Instance
                     Items["Viewport"].Instance.CurrentCamera = Camera
