@@ -61,6 +61,7 @@ do --// UI Source
         ThemeMap = setmetatable({ }, { __mode = "k" }),
 
         OpenFrames = { },
+        BlockWindowDrag = false,
 
         Holder = nil,
         UnusedHolder = nil,
@@ -450,6 +451,9 @@ do --// UI Source
             local InputChanged
 
             Self:Connect("InputBegan", function(Input)
+                if Library.BlockWindowDrag then
+                    return
+                end
                 if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
                     Dragging = true
                     DragStart = Input.Position
@@ -471,6 +475,10 @@ do --// UI Source
 
             Library:Connect(UserInputService.InputChanged, function(Input)
                 if Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch then
+                    if Library.BlockWindowDrag then
+                        Dragging = false
+                        return
+                    end
                     if Dragging then
                         Set(Input)
                     end
@@ -3592,69 +3600,38 @@ do --// UI Source
                     Camera.Parent = Items["Viewport"].Instance
                     Items["Viewport"].Instance.CurrentCamera = Camera
 
-                    -- Build classic Bacon Hair R6 rig directly (no external asset dependency)
-                    local BaconRig = Instance.new("Model")
-                    BaconRig.Name = "\0"
-                    BaconRig.Parent = WorldModel
+                    -- Load Roblox avatar from UserId (defaults to UserId 1: https://www.roblox.com/users/1/profile)
+                    local PreviewUserId = Params.UserId or 1
+                    Library:Thread(function()
+                        local Success, CharacterModel = pcall(function()
+                            return Players:CreateHumanoidModelFromUserId(PreviewUserId)
+                        end)
 
-                    local function MakePart(Size, Color, CF, ParentObj)
-                        local Part = Instance.new("Part")
-                        Part.Name = "\0"
-                        Part.Anchored = true
-                        Part.CanCollide = false
-                        Part.Size = Size
-                        Part.Color = Color
-                        Part.Material = Enum.Material.SmoothPlastic
-                        Part.TopSurface = Enum.SurfaceType.Smooth
-                        Part.BottomSurface = Enum.SurfaceType.Smooth
-                        Part.CFrame = CF
-                        Part.Parent = ParentObj or BaconRig
-                        return Part
-                    end
+                        if Success and CharacterModel and WorldModel and WorldModel.Parent then
+                            CharacterModel.Name = "\0"
+                            for _, Desc in CharacterModel:GetDescendants() do
+                                if Desc:IsA("BasePart") then
+                                    Desc.Anchored = true
+                                    Desc.CanCollide = false
+                                elseif Desc:IsA("Script") or Desc:IsA("LocalScript") then
+                                    Desc:Destroy()
+                                end
+                            end
 
-                    local SkinColor = Color3.fromRGB(205, 205, 205)
-                    local JacketColor = Color3.fromRGB(32, 34, 38)
-                    local ShirtBlue = Color3.fromRGB(45, 130, 195)
-                    local PantsColor = Color3.fromRGB(58, 66, 74)
-                    local ShoeColor = Color3.fromRGB(235, 235, 235)
-                    local HairColor = Color3.fromRGB(115, 68, 36)
+                            local Humanoid = CharacterModel:FindFirstChildOfClass("Humanoid")
+                            if Humanoid then
+                                Humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+                            end
 
-                    -- Torso + blue inner shirt accent
-                    local Torso = MakePart(Vector3.new(2, 2, 1), JacketColor, CFrame.new(0, 0.4, 0))
-                    MakePart(Vector3.new(0.85, 1.85, 0.08), ShirtBlue, CFrame.new(0, 0.4, 0.51))
+                            CharacterModel.Parent = WorldModel
+                            local CF, Size = CharacterModel:GetBoundingBox()
+                            local Offset = Vector3.new(0, 0, 0) - CF.Position
+                            CharacterModel:PivotTo(CharacterModel:GetPivot() + Offset)
 
-                    -- Head + face details
-                    local Head = MakePart(Vector3.new(1.2, 1.2, 1.2), SkinColor, CFrame.new(0, 2.0, 0))
-                    local HeadMesh = Instance.new("SpecialMesh")
-                    HeadMesh.MeshType = Enum.MeshType.Head
-                    HeadMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
-                    HeadMesh.Parent = Head
-
-                    -- Simple eyes & mouth on front of head
-                    MakePart(Vector3.new(0.12, 0.16, 0.05), Color3.fromRGB(20, 20, 20), CFrame.new(-0.22, 2.08, 0.62))
-                    MakePart(Vector3.new(0.12, 0.16, 0.05), Color3.fromRGB(20, 20, 20), CFrame.new(0.22, 2.08, 0.62))
-                    MakePart(Vector3.new(0.32, 0.06, 0.05), Color3.fromRGB(35, 35, 35), CFrame.new(0, 1.82, 0.62))
-
-                    -- Bacon Hair (layered brown spikes)
-                    MakePart(Vector3.new(1.38, 0.48, 1.38), HairColor, CFrame.new(0, 2.55, -0.04))
-                    MakePart(Vector3.new(0.35, 0.55, 0.35), HairColor, CFrame.new(-0.48, 2.45, 0.48) * CFrame.Angles(0.2, 0, 0.25))
-                    MakePart(Vector3.new(0.35, 0.5, 0.35), HairColor, CFrame.new(0.45, 2.48, 0.48) * CFrame.Angles(0.2, 0, -0.25))
-                    MakePart(Vector3.new(0.42, 0.42, 0.35), HairColor, CFrame.new(0, 2.68, 0.32) * CFrame.Angles(0.35, 0, 0))
-                    MakePart(Vector3.new(1.35, 0.9, 0.42), HairColor, CFrame.new(0, 2.2, -0.52))
-
-                    -- Arms (jacket sleeves + skin hands)
-                    MakePart(Vector3.new(0.95, 1.45, 0.95), JacketColor, CFrame.new(-1.5, 0.68, 0) * CFrame.Angles(0, 0, math.rad(-4)))
-                    MakePart(Vector3.new(0.92, 0.55, 0.92), SkinColor, CFrame.new(-1.55, -0.28, 0) * CFrame.Angles(0, 0, math.rad(-4)))
-                    MakePart(Vector3.new(0.95, 1.45, 0.95), JacketColor, CFrame.new(1.5, 0.68, 0) * CFrame.Angles(0, 0, math.rad(4)))
-                    MakePart(Vector3.new(0.92, 0.55, 0.92), SkinColor, CFrame.new(1.55, -0.28, 0) * CFrame.Angles(0, 0, math.rad(4)))
-
-                    -- Legs + white shoes
-                    MakePart(Vector3.new(0.95, 1.65, 0.95), PantsColor, CFrame.new(-0.52, -1.42, 0))
-                    MakePart(Vector3.new(0.97, 0.35, 1.05), ShoeColor, CFrame.new(-0.52, -2.4, 0.05))
-                    MakePart(Vector3.new(0.95, 1.65, 0.95), PantsColor, CFrame.new(0.52, -1.42, 0))
-                    MakePart(Vector3.new(0.97, 0.35, 1.05), ShoeColor, CFrame.new(0.52, -2.4, 0.05))
-
-                    BaconRig.PrimaryPart = Torso
+                            local CamDist = math.max(Size.Y * 1.45, 7.5)
+                            Camera.CFrame = CFrame.new(Vector3.new(0, 0.15, CamDist), Vector3.new(0, 0, 0))
+                        end
+                    end)
 
                     -- Chams overlay inside Box
                     Items["Chams"] = Library:Create("Frame", {
@@ -3928,6 +3905,7 @@ do --// UI Source
                     for Key, Obj in ElementObjects do
                         Library:Connect(Obj.InputBegan, function(Input)
                             if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+                                Library.BlockWindowDrag = true
                                 DraggingKey = Key
                                 PendingSide = Preview.State.Sides[Key]
                                 ShowSnapHighlight(PendingSide)
@@ -3935,13 +3913,14 @@ do --// UI Source
                         end)
                     end
 
-                    -- Interactive 3D rotation when dragging directly on the Bacon Viewport
+                    -- Interactive 3D rotation when dragging directly on the Avatar Viewport
                     local RotatingRig = false
                     local LastRotX = 0
                     local RigYaw = 0
 
                     Library:Connect(Items["Viewport"].Instance.InputBegan, function(Input)
                         if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+                            Library.BlockWindowDrag = true
                             RotatingRig = true
                             LastRotX = Input.Position.X
                         end
@@ -3993,6 +3972,7 @@ do --// UI Source
                         end
 
                         RotatingRig = false
+                        Library.BlockWindowDrag = false
                     end)
 
                     Preview:RefreshLayout()
