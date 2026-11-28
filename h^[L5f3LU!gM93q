@@ -211,6 +211,15 @@ do
         local CachedAnimKey = ""
         local OriginalTransparencies = setmetatable({ }, { __mode = "k" })
 
+        local function SetCachedTransparency(Object, Property, Value)
+            if not Object then return end
+            Object[Property] = Value
+            local Cache = OriginalTransparencies[Object]
+            if Cache then
+                Cache[Property] = Value
+            end
+        end
+
         local function GetDefaultTweenInfo()
             local Key = Library.Animation.Time .. "|" .. Library.Animation.Style .. "|" .. Library.Animation.Direction
             if Key ~= CachedAnimKey or not CachedTweenInfo then
@@ -3357,32 +3366,32 @@ do
 
                 local Preview = {
                     Name = Params.Name or Params.name or 'esp<font color="rgb(126, 192, 255)"> preview</font>',
-                    Height = Params.Height or Params.height or 270,
+                    Height = Params.Height or Params.height or 280,
                     OnLayoutChanged = Params.OnLayoutChanged or function() end,
                     State = {
+                        Enabled = Params.Enabled ~= false,
                         Box = Params.Box ~= false,
                         BoxColor = Params.BoxColor or Library.Theme["Accent"],
-                        Chams = Params.Chams or false,
-                        ChamsColor = Params.ChamsColor or Library.Theme["Accent"],
-                        ChamsTransparency = Params.ChamsTransparency or 0.65,
+                        BoxFill = (Params.BoxFill ~= nil and Params.BoxFill) or (Params.Chams == true) or false,
+                        BoxFillColor = Params.BoxFillColor or Params.ChamsColor or Library.Theme["Accent"],
+                        BoxFillTransparency = Params.BoxFillTransparency or Params.ChamsTransparency or 0.72,
                         Name = Params.ShowName ~= false,
                         NameText = Params.NameText or "Player",
                         NameColor = Params.NameColor or Library.Theme["Text"],
                         HealthBar = Params.HealthBar ~= false,
                         Health = Params.Health or 85,
-                        HealthColor = Params.HealthColor or Color3.fromRGB(90, 220, 110),
+                        HealthColor = Params.HealthColor or Color3.fromRGB(70, 255, 130),
+                        HealthMid = Params.HealthMid or Color3.fromRGB(255, 215, 65),
+                        HealthLow = Params.HealthLow or Color3.fromRGB(255, 65, 75),
                         Weapon = Params.Weapon ~= false,
                         WeaponText = Params.WeaponText or "AK-47",
                         Distance = Params.Distance ~= false,
-                        DistanceText = Params.DistanceText or "42 st",
-                        Flags = Params.Flags ~= false,
-                        FlagsText = Params.FlagsText or "HK\nZOOM",
+                        DistanceText = Params.DistanceText or "42m",
                         Sides = {
                             Name = (Params.Sides and Params.Sides.Name) or "Top",
                             HealthBar = (Params.Sides and Params.Sides.HealthBar) or "Left",
                             Weapon = (Params.Sides and Params.Sides.Weapon) or "Bottom",
                             Distance = (Params.Sides and Params.Sides.Distance) or "Bottom",
-                            Flags = (Params.Sides and Params.Sides.Flags) or "Right",
                         }
                     },
                     Items = { }
@@ -3405,6 +3414,7 @@ do
                             Size = UDim2.new(1, -4, 1, -4),
                             BorderSizePixel = 0,
                             ClipsDescendants = true,
+                            Active = true,
                             BackgroundColor3 = Library.Theme["Content"]
                         }):AddToTheme({BackgroundColor3 = 'Content'})
 
@@ -3429,7 +3439,7 @@ do
                             Name = "\0",
                             Parent = ParentFrame,
                             Position = IsDocked and UDim2.new(1, 12, 0, 0) or (Params.Position or UDim2.new(0.72, 0, 0.5, -145)),
-                            Size = Params.Size or UDim2.new(0, 210, 0, 290),
+                            Size = Params.Size or UDim2.new(0, 220, 0, 290),
                             BorderSizePixel = 0,
                             BackgroundColor3 = Library.Theme["Background"]
                         }):AddToTheme({BackgroundColor3 = 'Background'})
@@ -3537,6 +3547,7 @@ do
                             Size = UDim2.new(1, -16, 1, -16),
                             BorderSizePixel = 0,
                             ClipsDescendants = true,
+                            Active = true,
                             BackgroundColor3 = Library.Theme["Content"]
                         }):AddToTheme({BackgroundColor3 = 'Content'})
 
@@ -3558,23 +3569,14 @@ do
                         }):AddToTheme({Color = 'Outline 3'})
                     end
 
-                    Items["Box"] = Library:Create("Frame", {
-                        Name = "\0",
-                        Parent = Items["Canvas"].Instance,
-                        AnchorPoint = Vector2.new(0.5, 0.5),
-                        Position = UDim2.new(0.5, 0, 0.5, 0),
-                        Size = UDim2.new(0, 112, 0, 140),
-                        BackgroundTransparency = 1,
-                        BorderSizePixel = 0
-                    })
-
                     Items["Viewport"] = Library:Create("ViewportFrame", {
                         Name = "\0",
-                        Parent = Items["Box"].Instance,
+                        Parent = Items["Canvas"].Instance,
                         Size = UDim2.new(1, 0, 1, 0),
                         BackgroundTransparency = 1,
                         BorderSizePixel = 0,
-                        Ambient = Color3.fromRGB(185, 185, 185),
+                        ZIndex = 1,
+                        Ambient = Color3.fromRGB(190, 190, 190),
                         LightColor = Color3.fromRGB(255, 255, 255),
                         LightDirection = Vector3.new(-1, -1, -1)
                     })
@@ -3586,11 +3588,387 @@ do
                     local Camera = Instance.new("Camera")
                     Camera.Name = "\0"
                     Camera.FieldOfView = 35
-                    local CamDist = 8.4
+                    pcall(function()
+                        Camera.FieldOfViewMode = Enum.FieldOfViewMode.Vertical
+                    end)
+                    local CamDist = 14
                     local RigYaw = math.pi
+                    local RigSize = Vector3.new(4, 5, 1)
                     Camera.CFrame = CFrame.new(Vector3.new(0, 0, -CamDist), Vector3.new(0, 0, 0))
                     Camera.Parent = Items["Viewport"].Instance
                     Items["Viewport"].Instance.CurrentCamera = Camera
+
+                    Items["Box"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Canvas"].Instance,
+                        Position = UDim2.new(0.5, -56, 0.5, -75),
+                        Size = UDim2.new(0, 112, 0, 150),
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        ZIndex = 2
+                    })
+
+                    Items["BoxFill"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Box"].Instance,
+                        Position = UDim2.new(0, 0, 0, 0),
+                        Size = UDim2.new(1, 0, 1, 0),
+                        BackgroundColor3 = Preview.State.BoxFillColor,
+                        BackgroundTransparency = Preview.State.BoxFillTransparency,
+                        BorderSizePixel = 0,
+                        ZIndex = 2,
+                        Visible = Preview.State.Enabled and Preview.State.BoxFill
+                    })
+
+                    local FillGrad = Instance.new("UIGradient")
+                    FillGrad.Name = "\0"
+                    FillGrad.Rotation = 90
+                    FillGrad.Transparency = NumberSequence.new({
+                        NumberSequenceKeypoint.new(0, 0.35),
+                        NumberSequenceKeypoint.new(1, 0)
+                    })
+                    FillGrad.Parent = Items["BoxFill"].Instance
+
+                    Items["BoxOuter"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Box"].Instance,
+                        Position = UDim2.fromOffset(-1, -1),
+                        Size = UDim2.new(1, 2, 1, 2),
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        ZIndex = 3,
+                        Visible = Preview.State.Enabled and Preview.State.Box
+                    })
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["BoxOuter"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Color3.fromRGB(0, 0, 0),
+                        Thickness = 1,
+                        Transparency = 0.2
+                    })
+
+                    Items["BoxInner"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Box"].Instance,
+                        Position = UDim2.fromOffset(1, 1),
+                        Size = UDim2.new(1, -2, 1, -2),
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        ZIndex = 3,
+                        Visible = Preview.State.Enabled and Preview.State.Box
+                    })
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["BoxInner"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Color3.fromRGB(0, 0, 0),
+                        Thickness = 1,
+                        Transparency = 0.25
+                    })
+
+                    Items["BoxLine"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Box"].Instance,
+                        Position = UDim2.new(0, 0, 0, 0),
+                        Size = UDim2.new(1, 0, 1, 0),
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        ZIndex = 4,
+                        Visible = Preview.State.Enabled and Preview.State.Box
+                    })
+
+                    Items["BoxStroke"] = Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["BoxLine"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Preview.State.BoxColor,
+                        Thickness = 1
+                    })
+
+                    local SnapHighlight = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Box"].Instance,
+                        BackgroundColor3 = Library.Theme["Accent"],
+                        BackgroundTransparency = 0.2,
+                        BorderSizePixel = 0,
+                        ZIndex = 6,
+                        Visible = false
+                    }):AddToTheme({BackgroundColor3 = 'Accent'})
+
+                    Items["NameLabel"] = Library:Create("TextButton", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize,
+                        Parent = Items["Box"].Instance,
+                        AutoButtonColor = false,
+                        BackgroundTransparency = 1,
+                        Size = UDim2.new(0, 80, 0, 14),
+                        Text = Preview.State.NameText,
+                        TextColor3 = Preview.State.NameColor,
+                        ZIndex = 5,
+                        Visible = Preview.State.Enabled and Preview.State.Name
+                    })
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["NameLabel"].Instance
+                    })
+
+                    Items["HealthBg"] = Library:Create("TextButton", {
+                        Name = "\0",
+                        Parent = Items["Box"].Instance,
+                        Text = "",
+                        AutoButtonColor = false,
+                        BorderSizePixel = 0,
+                        BackgroundColor3 = Color3.fromRGB(10, 10, 14),
+                        ZIndex = 5,
+                        Visible = Preview.State.Enabled and Preview.State.HealthBar
+                    })
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["HealthBg"].Instance,
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                        LineJoinMode = Enum.LineJoinMode.Miter,
+                        Color = Color3.fromRGB(0, 0, 0)
+                    })
+
+                    Items["HealthClip"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["HealthBg"].Instance,
+                        BackgroundTransparency = 1,
+                        ClipsDescendants = true,
+                        BorderSizePixel = 0,
+                        ZIndex = 5
+                    })
+
+                    Items["HealthFill"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["HealthClip"].Instance,
+                        BorderSizePixel = 0,
+                        ZIndex = 5,
+                        BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+                    })
+
+                    local HealthGrad = Instance.new("UIGradient")
+                    HealthGrad.Name = "\0"
+                    HealthGrad.Rotation = 90
+                    HealthGrad.Color = ColorSequence.new({
+                        ColorSequenceKeypoint.new(0, Preview.State.HealthColor),
+                        ColorSequenceKeypoint.new(0.5, Preview.State.HealthMid),
+                        ColorSequenceKeypoint.new(1, Preview.State.HealthLow),
+                    })
+                    HealthGrad.Parent = Items["HealthFill"].Instance
+
+                    Items["WeaponLabel"] = Library:Create("TextButton", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize - 1,
+                        Parent = Items["Box"].Instance,
+                        AutoButtonColor = false,
+                        BackgroundTransparency = 1,
+                        Size = UDim2.new(0, 80, 0, 13),
+                        Text = Preview.State.WeaponText,
+                        TextColor3 = Library.Theme["Text"],
+                        ZIndex = 5,
+                        Visible = Preview.State.Enabled and Preview.State.Weapon
+                    }):AddToTheme({TextColor3 = 'Text'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["WeaponLabel"].Instance
+                    })
+
+                    Items["DistanceLabel"] = Library:Create("TextButton", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize - 1,
+                        Parent = Items["Box"].Instance,
+                        AutoButtonColor = false,
+                        BackgroundTransparency = 1,
+                        Size = UDim2.new(0, 80, 0, 13),
+                        Text = Preview.State.DistanceText,
+                        TextColor3 = Library.Theme["Inactive Text"],
+                        ZIndex = 5,
+                        Visible = Preview.State.Enabled and Preview.State.Distance
+                    }):AddToTheme({TextColor3 = 'Inactive Text'})
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["DistanceLabel"].Instance
+                    })
+
+                    Preview.Items = Items
+
+                    local ElementOrder = { "HealthBar", "Name", "Weapon", "Distance" }
+                    local ElementObjects = {
+                        HealthBar = Items["HealthBg"].Instance,
+                        Name = Items["NameLabel"].Instance,
+                        Weapon = Items["WeaponLabel"].Instance,
+                        Distance = Items["DistanceLabel"].Instance,
+                    }
+
+                    local function UpdateHealthFillGeometry()
+                        local Side = Preview.State.Sides.HealthBar
+                        local Alpha = math.clamp(Preview.State.Health / 100, 0, 1)
+                        local Clip = Items["HealthClip"].Instance
+                        local Fill = Items["HealthFill"].Instance
+                        local BoxH = math.max(Items["Box"].Instance.Size.Y.Offset, 2)
+                        local BoxW = math.max(Items["Box"].Instance.Size.X.Offset, 2)
+
+                        if Side == "Left" or Side == "Right" then
+                            Clip.AnchorPoint = Vector2.new(0, 1)
+                            Clip.Position = UDim2.fromScale(0, 1)
+                            Clip.Size = UDim2.fromScale(1, Alpha)
+                            Fill.AnchorPoint = Vector2.new(0, 1)
+                            Fill.Position = UDim2.fromScale(0, 1)
+                            Fill.Size = UDim2.new(1, 0, 0, BoxH)
+                            HealthGrad.Rotation = 90
+                        else
+                            Clip.AnchorPoint = Vector2.new(0, 0)
+                            Clip.Position = UDim2.fromScale(0, 0)
+                            Clip.Size = UDim2.fromScale(Alpha, 1)
+                            Fill.AnchorPoint = Vector2.new(0, 0)
+                            Fill.Position = UDim2.fromScale(0, 0)
+                            Fill.Size = UDim2.new(0, BoxW, 1, 0)
+                            HealthGrad.Rotation = 0
+                        end
+                    end
+
+                    function Preview:RefreshLayout()
+                        local Active = Preview.State.Enabled
+                        Items["BoxLine"].Instance.Visible = Active and Preview.State.Box
+                        Items["BoxOuter"].Instance.Visible = Active and Preview.State.Box
+                        Items["BoxInner"].Instance.Visible = Active and Preview.State.Box
+                        Items["BoxFill"].Instance.Visible = Active and Preview.State.BoxFill
+                        Items["HealthBg"].Instance.Visible = Active and Preview.State.HealthBar
+                        Items["NameLabel"].Instance.Visible = Active and Preview.State.Name
+                        Items["WeaponLabel"].Instance.Visible = Active and Preview.State.Weapon
+                        Items["DistanceLabel"].Instance.Visible = Active and Preview.State.Distance
+
+                        if not Active then
+                            return
+                        end
+
+                        local Offsets = { Top = 4, Bottom = 4, Left = 5, Right = 5 }
+
+                        local HbSide = Preview.State.Sides.HealthBar
+                        local Hb = ElementObjects.HealthBar
+                        if Preview.State.HealthBar then
+                            if HbSide == "Left" then
+                                Hb.AnchorPoint = Vector2.new(1, 0)
+                                Hb.Position = UDim2.new(0, -Offsets.Left, 0, 0)
+                                Hb.Size = UDim2.new(0, 3, 1, 0)
+                                Offsets.Left = Offsets.Left + 7
+                            elseif HbSide == "Right" then
+                                Hb.AnchorPoint = Vector2.new(0, 0)
+                                Hb.Position = UDim2.new(1, Offsets.Right, 0, 0)
+                                Hb.Size = UDim2.new(0, 3, 1, 0)
+                                Offsets.Right = Offsets.Right + 7
+                            elseif HbSide == "Top" then
+                                Hb.AnchorPoint = Vector2.new(0, 1)
+                                Hb.Position = UDim2.new(0, 0, 0, -Offsets.Top)
+                                Hb.Size = UDim2.new(1, 0, 0, 3)
+                                Offsets.Top = Offsets.Top + 7
+                            elseif HbSide == "Bottom" then
+                                Hb.AnchorPoint = Vector2.new(0, 0)
+                                Hb.Position = UDim2.new(0, 0, 1, Offsets.Bottom)
+                                Hb.Size = UDim2.new(1, 0, 0, 3)
+                                Offsets.Bottom = Offsets.Bottom + 7
+                            end
+                            UpdateHealthFillGeometry()
+                        end
+
+                        local SideYStack = { Left = 0, Right = 0 }
+                        for _, Key in ElementOrder do
+                            if Key ~= "HealthBar" and Preview.State[Key] then
+                                local Obj = ElementObjects[Key]
+                                local Side = Preview.State.Sides[Key]
+                                local H = 14
+
+                                if Side == "Top" then
+                                    Obj.AnchorPoint = Vector2.new(0.5, 1)
+                                    Obj.Position = UDim2.new(0.5, 0, 0, -Offsets.Top)
+                                    Obj.TextXAlignment = Enum.TextXAlignment.Center
+                                    Offsets.Top = Offsets.Top + H
+                                elseif Side == "Bottom" then
+                                    Obj.AnchorPoint = Vector2.new(0.5, 0)
+                                    Obj.Position = UDim2.new(0.5, 0, 1, Offsets.Bottom)
+                                    Obj.TextXAlignment = Enum.TextXAlignment.Center
+                                    Offsets.Bottom = Offsets.Bottom + H
+                                elseif Side == "Left" then
+                                    Obj.AnchorPoint = Vector2.new(1, 0)
+                                    Obj.Position = UDim2.new(0, -Offsets.Left, 0, SideYStack.Left)
+                                    Obj.TextXAlignment = Enum.TextXAlignment.Right
+                                    SideYStack.Left = SideYStack.Left + H + 1
+                                elseif Side == "Right" then
+                                    Obj.AnchorPoint = Vector2.new(0, 0)
+                                    Obj.Position = UDim2.new(1, Offsets.Right, 0, SideYStack.Right)
+                                    Obj.TextXAlignment = Enum.TextXAlignment.Left
+                                    SideYStack.Right = SideYStack.Right + H + 1
+                                end
+                            end
+                        end
+                    end
+
+                    local function UpdateCameraAndBox()
+                        local CanvasInst = Items["Canvas"].Instance
+                        local vpW = CanvasInst.AbsoluteSize.X
+                        local vpH = CanvasInst.AbsoluteSize.Y
+                        if vpW < 20 or vpH < 20 then
+                            vpW = 216
+                            vpH = Preview.Height - 4
+                        end
+
+                        local HalfH = math.tan(math.rad(Camera.FieldOfView * 0.5))
+                        local Aspect = vpW / vpH
+                        local HalfW = HalfH * Aspect
+
+                        local DistY = (RigSize.Y / 0.58) / (2 * HalfH) + (RigSize.Z * 0.5)
+                        local DistX = (RigSize.X / 0.58) / (2 * HalfW) + (RigSize.Z * 0.5)
+                        CamDist = math.max(DistY, DistX)
+
+                        Camera.CFrame = CFrame.new(
+                            Vector3.new(math.sin(RigYaw) * CamDist, 0, math.cos(RigYaw) * CamDist),
+                            Vector3.new(0, 0, 0)
+                        )
+
+                        local hx, hy, hz = RigSize.X * 0.5, RigSize.Y * 0.5, RigSize.Z * 0.5
+                        local minX, minY = math.huge, math.huge
+                        local maxX, maxY = -math.huge, -math.huge
+
+                        for sx = -1, 1, 2 do
+                            for sy = -1, 1, 2 do
+                                for sz = -1, 1, 2 do
+                                    local LocalP = Camera.CFrame:PointToObjectSpace(Vector3.new(sx * hx, sy * hy, sz * hz))
+                                    local Depth = -LocalP.Z
+                                    if Depth > 0.01 then
+                                        local px = (0.5 + 0.5 * (LocalP.X / (Depth * HalfW))) * vpW
+                                        local py = (0.5 - 0.5 * (LocalP.Y / (Depth * HalfH))) * vpH
+                                        if px < minX then minX = px end
+                                        if px > maxX then maxX = px end
+                                        if py < minY then minY = py end
+                                        if py > maxY then maxY = py end
+                                    end
+                                end
+                            end
+                        end
+
+                        if minX < maxX and minY < maxY then
+                            local Pad = 2
+                            local bx = math.floor(minX) - Pad
+                            local by = math.floor(minY) - Pad
+                            local bw = math.max(math.floor(maxX - minX) + Pad * 2, 16)
+                            local bh = math.max(math.floor(maxY - minY) + Pad * 2, 16)
+                            Items["Box"].Instance.Position = UDim2.fromOffset(bx, by)
+                            Items["Box"].Instance.Size = UDim2.fromOffset(bw, bh)
+                            UpdateHealthFillGeometry()
+                        end
+                    end
 
                     local PreviewUserId = Params.UserId or 1
                     Library:Thread(function()
@@ -3618,241 +3996,16 @@ do
                             local CF, Size = CharacterModel:GetBoundingBox()
                             local Offset = Vector3.new(0, 0, 0) - CF.Position
                             CharacterModel:PivotTo(CharacterModel:GetPivot() + Offset)
-
-                            local HalfTan = math.tan(math.rad(Camera.FieldOfView * 0.5))
-                            local Aspect = 112 / 140
-                            local DistY = (Size.Y * 1.02) / (2 * HalfTan)
-                            local DistX = (Size.X * 1.02) / (2 * HalfTan * Aspect)
-                            CamDist = math.max(DistY, DistX)
-                            Camera.CFrame = CFrame.new(
-                                Vector3.new(math.sin(RigYaw) * CamDist, 0, math.cos(RigYaw) * CamDist),
-                                Vector3.new(0, 0, 0)
-                            )
+                            RigSize = Size
+                            UpdateCameraAndBox()
+                            Preview:RefreshLayout()
                         end
                     end)
 
-                    Items["Chams"] = Library:Create("Frame", {
-                        Name = "\0",
-                        Parent = Items["Box"].Instance,
-                        Position = UDim2.new(0, 0, 0, 0),
-                        Size = UDim2.new(1, 0, 1, 0),
-                        BackgroundColor3 = Preview.State.ChamsColor,
-                        BackgroundTransparency = Preview.State.ChamsTransparency,
-                        BorderSizePixel = 0,
-                        ZIndex = 2,
-                        Visible = Preview.State.Chams
-                    })
-
-                    Items["BoxStroke"] = Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["Box"].Instance,
-                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                        LineJoinMode = Enum.LineJoinMode.Miter,
-                        Color = Preview.State.BoxColor,
-                        Thickness = 1,
-                        Enabled = Preview.State.Box
-                    })
-
-                    local SnapHighlight = Library:Create("Frame", {
-                        Name = "\0",
-                        Parent = Items["Box"].Instance,
-                        BackgroundColor3 = Library.Theme["Accent"],
-                        BackgroundTransparency = 0.2,
-                        BorderSizePixel = 0,
-                        ZIndex = 5,
-                        Visible = false
-                    }):AddToTheme({BackgroundColor3 = 'Accent'})
-
-                    Items["NameLabel"] = Library:Create("TextButton", {
-                        Name = "\0",
-                        FontFace = Library.Font,
-                        TextSize = Library.FontSize,
-                        Parent = Items["Box"].Instance,
-                        AutoButtonColor = false,
-                        BackgroundTransparency = 1,
-                        Size = UDim2.new(0, 70, 0, 14),
-                        Text = Preview.State.NameText,
-                        TextColor3 = Preview.State.NameColor,
-                        ZIndex = 4,
-                        Visible = Preview.State.Name
-                    })
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["NameLabel"].Instance
-                    })
-
-                    Items["HealthBg"] = Library:Create("TextButton", {
-                        Name = "\0",
-                        Parent = Items["Box"].Instance,
-                        Text = "",
-                        AutoButtonColor = false,
-                        BorderSizePixel = 0,
-                        BackgroundColor3 = Library.Theme["Outline 4"],
-                        ZIndex = 4,
-                        Visible = Preview.State.HealthBar
-                    }):AddToTheme({BackgroundColor3 = 'Outline 4'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["HealthBg"].Instance,
-                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                        LineJoinMode = Enum.LineJoinMode.Miter,
-                        Color = Library.Theme["Outline 4"]
-                    }):AddToTheme({Color = 'Outline 4'})
-
-                    Items["HealthFill"] = Library:Create("Frame", {
-                        Name = "\0",
-                        Parent = Items["HealthBg"].Instance,
-                        BorderSizePixel = 0,
-                        ZIndex = 4,
-                        BackgroundColor3 = Preview.State.HealthColor
-                    })
-
-                    Items["WeaponLabel"] = Library:Create("TextButton", {
-                        Name = "\0",
-                        FontFace = Library.Font,
-                        TextSize = Library.FontSize,
-                        Parent = Items["Box"].Instance,
-                        AutoButtonColor = false,
-                        BackgroundTransparency = 1,
-                        Size = UDim2.new(0, 70, 0, 13),
-                        Text = Preview.State.WeaponText,
-                        TextColor3 = Library.Theme["Text"],
-                        ZIndex = 4,
-                        Visible = Preview.State.Weapon
-                    }):AddToTheme({TextColor3 = 'Text'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["WeaponLabel"].Instance
-                    })
-
-                    Items["DistanceLabel"] = Library:Create("TextButton", {
-                        Name = "\0",
-                        FontFace = Library.Font,
-                        TextSize = Library.FontSize,
-                        Parent = Items["Box"].Instance,
-                        AutoButtonColor = false,
-                        BackgroundTransparency = 1,
-                        Size = UDim2.new(0, 70, 0, 13),
-                        Text = Preview.State.DistanceText,
-                        TextColor3 = Library.Theme["Inactive Text"],
-                        ZIndex = 4,
-                        Visible = Preview.State.Distance
-                    }):AddToTheme({TextColor3 = 'Inactive Text'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["DistanceLabel"].Instance
-                    })
-
-                    Items["FlagsLabel"] = Library:Create("TextButton", {
-                        Name = "\0",
-                        FontFace = Library.Font,
-                        TextSize = Library.FontSize - 1,
-                        Parent = Items["Box"].Instance,
-                        AutoButtonColor = false,
-                        BackgroundTransparency = 1,
-                        Size = UDim2.new(0, 48, 0, 28),
-                        Text = Preview.State.FlagsText,
-                        TextColor3 = Library.Theme["Text"],
-                        ZIndex = 4,
-                        Visible = Preview.State.Flags
-                    }):AddToTheme({TextColor3 = 'Text'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["FlagsLabel"].Instance
-                    })
-
-                    Preview.Items = Items
-
-                    local ElementOrder = { "HealthBar", "Name", "Weapon", "Distance", "Flags" }
-                    local ElementObjects = {
-                        HealthBar = Items["HealthBg"].Instance,
-                        Name = Items["NameLabel"].Instance,
-                        Weapon = Items["WeaponLabel"].Instance,
-                        Distance = Items["DistanceLabel"].Instance,
-                        Flags = Items["FlagsLabel"].Instance,
-                    }
-
-                    local function UpdateHealthFillGeometry()
-                        local Side = Preview.State.Sides.HealthBar
-                        local Alpha = math.clamp(Preview.State.Health / 100, 0, 1)
-                        local Fill = Items["HealthFill"].Instance
-                        if Side == "Left" or Side == "Right" then
-                            Fill.AnchorPoint = Vector2.new(0, 1)
-                            Fill.Position = UDim2.new(0, 0, 1, 0)
-                            Fill.Size = UDim2.new(1, 0, Alpha, 0)
-                        else
-                            Fill.AnchorPoint = Vector2.new(0, 0)
-                            Fill.Position = UDim2.new(0, 0, 0, 0)
-                            Fill.Size = UDim2.new(Alpha, 0, 1, 0)
-                        end
-                    end
-
-                    function Preview:RefreshLayout()
-                        local Offsets = { Top = 4, Bottom = 4, Left = 6, Right = 6 }
-
-                        local HbSide = Preview.State.Sides.HealthBar
-                        local Hb = ElementObjects.HealthBar
-                        if Preview.State.HealthBar then
-                            if HbSide == "Left" then
-                                Hb.AnchorPoint = Vector2.new(1, 0)
-                                Hb.Position = UDim2.new(0, -Offsets.Left, 0, 0)
-                                Hb.Size = UDim2.new(0, 4, 1, 0)
-                                Offsets.Left = Offsets.Left + 8
-                            elseif HbSide == "Right" then
-                                Hb.AnchorPoint = Vector2.new(0, 0)
-                                Hb.Position = UDim2.new(1, Offsets.Right, 0, 0)
-                                Hb.Size = UDim2.new(0, 4, 1, 0)
-                                Offsets.Right = Offsets.Right + 8
-                            elseif HbSide == "Top" then
-                                Hb.AnchorPoint = Vector2.new(0, 1)
-                                Hb.Position = UDim2.new(0, 0, 0, -Offsets.Top)
-                                Hb.Size = UDim2.new(1, 0, 0, 4)
-                                Offsets.Top = Offsets.Top + 8
-                            elseif HbSide == "Bottom" then
-                                Hb.AnchorPoint = Vector2.new(0, 0)
-                                Hb.Position = UDim2.new(0, 0, 1, Offsets.Bottom)
-                                Hb.Size = UDim2.new(1, 0, 0, 4)
-                                Offsets.Bottom = Offsets.Bottom + 8
-                            end
-                            UpdateHealthFillGeometry()
-                        end
-
-                        local SideYStack = { Left = 0, Right = 0 }
-                        for _, Key in ElementOrder do
-                            if Key ~= "HealthBar" and Preview.State[Key] then
-                                local Obj = ElementObjects[Key]
-                                local Side = Preview.State.Sides[Key]
-                                local H = (Key == "Flags") and 26 or 14
-
-                                if Side == "Top" then
-                                    Obj.AnchorPoint = Vector2.new(0.5, 1)
-                                    Obj.Position = UDim2.new(0.5, 0, 0, -Offsets.Top)
-                                    Obj.TextXAlignment = Enum.TextXAlignment.Center
-                                    Offsets.Top = Offsets.Top + H
-                                elseif Side == "Bottom" then
-                                    Obj.AnchorPoint = Vector2.new(0.5, 0)
-                                    Obj.Position = UDim2.new(0.5, 0, 1, Offsets.Bottom)
-                                    Obj.TextXAlignment = Enum.TextXAlignment.Center
-                                    Offsets.Bottom = Offsets.Bottom + H
-                                elseif Side == "Left" then
-                                    Obj.AnchorPoint = Vector2.new(1, 0)
-                                    Obj.Position = UDim2.new(0, -Offsets.Left, 0, SideYStack.Left)
-                                    Obj.TextXAlignment = Enum.TextXAlignment.Right
-                                    SideYStack.Left = SideYStack.Left + H + 2
-                                elseif Side == "Right" then
-                                    Obj.AnchorPoint = Vector2.new(0, 0)
-                                    Obj.Position = UDim2.new(1, Offsets.Right, 0, SideYStack.Right)
-                                    Obj.TextXAlignment = Enum.TextXAlignment.Left
-                                    SideYStack.Right = SideYStack.Right + H + 2
-                                end
-                            end
-                        end
-                    end
+                    Library:Connect(Items["Canvas"].Instance:GetPropertyChangedSignal("AbsoluteSize"), function()
+                        UpdateCameraAndBox()
+                        Preview:RefreshLayout()
+                    end)
 
                     local DraggingKey = nil
                     local PendingSide = nil
@@ -3907,7 +4060,8 @@ do
                     local RotatingRig = false
                     local LastRotX = 0
 
-                    Library:Connect(Items["Viewport"].Instance.InputBegan, function(Input)
+                    Library:Connect(Items["Canvas"].Instance.InputBegan, function(Input)
+                        if DraggingKey then return end
                         if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
                             Library.BlockWindowDrag = true
                             RotatingRig = true
@@ -3934,10 +4088,7 @@ do
                             local dx = Input.Position.X - LastRotX
                             LastRotX = Input.Position.X
                             RigYaw = RigYaw + math.rad(dx * 0.9)
-                            Camera.CFrame = CFrame.new(
-                                Vector3.new(math.sin(RigYaw) * CamDist, 0, math.cos(RigYaw) * CamDist),
-                                Vector3.new(0, 0, 0)
-                            )
+                            UpdateCameraAndBox()
                         end
                     end)
 
@@ -3962,6 +4113,12 @@ do
                         Library.BlockWindowDrag = false
                     end)
 
+                    UpdateCameraAndBox()
+                    Preview:RefreshLayout()
+                end
+
+                function Preview:SetMasterEnabled(Bool)
+                    Preview.State.Enabled = Bool
                     Preview:RefreshLayout()
                 end
 
@@ -3978,21 +4135,12 @@ do
                 end
 
                 function Preview:SetEnabled(Element, Value)
-                    Preview.State[Element] = Value
-                    if Element == "Box" then
-                        Items["BoxStroke"].Instance.Enabled = Value
-                    elseif Element == "Chams" then
-                        Items["Chams"].Instance.Visible = Value
-                    elseif Element == "Name" then
-                        Items["NameLabel"].Instance.Visible = Value
-                    elseif Element == "HealthBar" then
-                        Items["HealthBg"].Instance.Visible = Value
-                    elseif Element == "Weapon" then
-                        Items["WeaponLabel"].Instance.Visible = Value
-                    elseif Element == "Distance" then
-                        Items["DistanceLabel"].Instance.Visible = Value
-                    elseif Element == "Flags" then
-                        Items["FlagsLabel"].Instance.Visible = Value
+                    if Element == "Chams" or Element == "BoxFill" then
+                        Preview.State.BoxFill = Value
+                    elseif Element == "Enabled" then
+                        Preview.State.Enabled = Value
+                    else
+                        Preview.State[Element] = Value
                     end
                     Preview:RefreshLayout()
                 end
@@ -4001,19 +4149,27 @@ do
                     if Element == "Box" then
                         Preview.State.BoxColor = Color
                         Items["BoxStroke"].Instance.Color = Color
-                    elseif Element == "Chams" then
-                        Preview.State.ChamsColor = Color
-                        Items["Chams"].Instance.BackgroundColor3 = Color
+                    elseif Element == "Chams" or Element == "BoxFill" then
+                        Preview.State.BoxFillColor = Color
+                        Items["BoxFill"].Instance.BackgroundColor3 = Color
                         if Alpha ~= nil then
-                            Preview.State.ChamsTransparency = 1 - Alpha
-                            Items["Chams"].Instance.BackgroundTransparency = 1 - Alpha
+                            local Trans = math.clamp(Alpha, 0.15, 0.96)
+                            Preview.State.BoxFillTransparency = Trans
+                            SetCachedTransparency(Items["BoxFill"].Instance, "BackgroundTransparency", Trans)
                         end
                     elseif Element == "Name" then
                         Preview.State.NameColor = Color
                         Items["NameLabel"].Instance.TextColor3 = Color
                     elseif Element == "HealthBar" then
                         Preview.State.HealthColor = Color
-                        Items["HealthFill"].Instance.BackgroundColor3 = Color
+                        local Grad = Items["HealthFill"].Instance:FindFirstChildOfClass("UIGradient")
+                        if Grad then
+                            Grad.Color = ColorSequence.new({
+                                ColorSequenceKeypoint.new(0, Preview.State.HealthColor),
+                                ColorSequenceKeypoint.new(0.5, Preview.State.HealthMid),
+                                ColorSequenceKeypoint.new(1, Preview.State.HealthLow),
+                            })
+                        end
                     end
                 end
 
@@ -4023,9 +4179,9 @@ do
                     local Side = Preview.State.Sides.HealthBar
                     local Alpha = Percent / 100
                     if Side == "Left" or Side == "Right" then
-                        Items["HealthFill"]:Tween({Size = UDim2.new(1, 0, Alpha, 0)})
+                        Items["HealthClip"]:Tween({Size = UDim2.fromScale(1, Alpha)})
                     else
-                        Items["HealthFill"]:Tween({Size = UDim2.new(Alpha, 0, 1, 0)})
+                        Items["HealthClip"]:Tween({Size = UDim2.fromScale(Alpha, 1)})
                     end
                 end
 
