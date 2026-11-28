@@ -6249,7 +6249,7 @@ do
             end
 
             Library.StartProtection = function(Self, Options)
-                if Library.ProtectionActive then
+                if not Library or Library.ProtectionActive then
                     return
                 end
                 Library.ProtectionActive = true
@@ -6270,26 +6270,65 @@ do
                 local IsCClosure = iscclosure
                 local GetGenv = getgenv
 
-                local DummyEvent = Instance_new("RemoteEvent")
-                local DummyFunc = Instance_new("RemoteFunction")
-                local OrigFireServer = DummyEvent.FireServer
-                local OrigInvokeServer = DummyFunc.InvokeServer
-                local OrigNamecall = nil
-                if GetRawMT then
-                    local okMT, mt = pcall(GetRawMT, game)
-                    if okMT and type(mt) == "table" then
-                        OrigNamecall = mt.__namecall
+                local function IsNativeC(Fn)
+                    if type(Fn) ~= "function" then
+                        return false
                     end
+                    if IsLClosure and IsLClosure(Fn) then
+                        return false
+                    end
+                    if IsCClosure and not IsCClosure(Fn) then
+                        return false
+                    end
+                    if debug and debug.info then
+                        local okSrc, srcName = pcall(debug.info, Fn, "s")
+                        if okSrc and srcName and srcName ~= "[C]" then
+                            return false
+                        end
+                    end
+                    return true
                 end
 
-                local OrigHttpGet = nil
-                do
-                    local okH, fn = pcall(function() return game.HttpGet end)
-                    if okH and type(fn) == "function" then
-                        OrigHttpGet = fn
+                local function GetFuncSig(Fn)
+                    if type(Fn) ~= "function" then
+                        return nil
                     end
+                    if debug and debug.info then
+                        local okInfo, srcName, lineNum = pcall(debug.info, Fn, "sl")
+                        if okInfo then
+                            return tostring(srcName) .. ":" .. tostring(lineNum)
+                        end
+                    end
+                    return IsNativeC(Fn) and "[C]" or "[L]"
                 end
-                local OrigRequest = request or http_request or (syn and syn.request) or (http and http.request) or (fluxus and fluxus.request)
+
+                local function SnapshotGetter(Getter)
+                    local ok1, f1 = pcall(Getter)
+                    local ok2, f2 = pcall(Getter)
+                    if not ok1 or type(f1) ~= "function" then
+                        return nil
+                    end
+                    return {
+                        Ref = f1,
+                        StableRef = ok2 and (f1 == f2),
+                        BaseNativeC = IsNativeC(f1),
+                        BaseSig = GetFuncSig(f1),
+                    }
+                end
+
+                local DummyEvent = Instance_new("RemoteEvent")
+                local DummyFunc = Instance_new("RemoteFunction")
+
+                local FireSnap = SnapshotGetter(function() return DummyEvent.FireServer end)
+                local InvokeSnap = SnapshotGetter(function() return DummyFunc.InvokeServer end)
+                local NamecallSnap = GetRawMT and SnapshotGetter(function()
+                    local mt = GetRawMT(game)
+                    return type(mt) == "table" and mt.__namecall or nil
+                end) or nil
+                local HttpGetSnap = SnapshotGetter(function() return game.HttpGet end)
+                local RequestSnap = SnapshotGetter(function()
+                    return request or http_request or (syn and syn.request) or (http and http.request) or (fluxus and fluxus.request)
+                end)
 
                 local NativeCoreGuis = {
                     RobloxGui = true,
@@ -6387,7 +6426,7 @@ do
                     end
 
                     if OnDetect then
-                        Library:SafeCall(OnDetect, Category, Detail)
+                        pcall(OnDetect, Category, Detail)
                     end
 
                     if Category == "Dex" then
@@ -6426,67 +6465,52 @@ do
                     end
                 end
 
-                local function IsNativeC(Fn)
-                    if type(Fn) ~= "function" then
-                        return false
+                local function CheckSnapshot(Snap, Getter, RequireNativeC, Category, Label)
+                    if Triggered or not Snap then
+                        return
                     end
-                    if IsLClosure and IsLClosure(Fn) then
-                        return false
+                    local okCur, Cur = pcall(Getter)
+                    if not okCur or type(Cur) ~= "function" then
+                        return
                     end
-                    if IsCClosure and not IsCClosure(Fn) then
-                        return false
+                    if Snap.StableRef and Cur ~= Snap.Ref then
+                        HandleDetection(Category, Label .. " ref changed")
+                        return
                     end
-                    if debug and debug.info then
-                        local okSrc, srcName = pcall(debug.info, Fn, "s")
-                        if okSrc and srcName and srcName ~= "[C]" then
-                            return false
-                        end
+                    if (RequireNativeC or Snap.BaseNativeC) and not IsNativeC(Cur) then
+                        HandleDetection(Category, Label .. " non-C hook")
+                        return
                     end
-                    return true
+                    local CurSig = GetFuncSig(Cur)
+                    if Snap.BaseSig and CurSig and CurSig ~= Snap.BaseSig then
+                        HandleDetection(Category, Label .. " sig changed")
+                        return
+                    end
                 end
 
                 local function CheckHooks()
                     if Triggered then return end
 
-                    local CurFire = DummyEvent.FireServer
-                    local CurInvoke = DummyFunc.InvokeServer
+                    CheckSnapshot(FireSnap, function() return DummyEvent.FireServer end, true, "RemoteSpy", "FireServer")
+                    if Triggered then return end
 
-                    if CurFire ~= OrigFireServer or not IsNativeC(CurFire) then
-                        HandleDetection("RemoteSpy", "FireServer hook")
-                        return
+                    CheckSnapshot(InvokeSnap, function() return DummyFunc.InvokeServer end, true, "RemoteSpy", "InvokeServer")
+                    if Triggered then return end
+
+                    if NamecallSnap and GetRawMT then
+                        CheckSnapshot(NamecallSnap, function()
+                            local mt = GetRawMT(game)
+                            return type(mt) == "table" and mt.__namecall or nil
+                        end, true, "RemoteSpy", "__namecall")
+                        if Triggered then return end
                     end
 
-                    if CurInvoke ~= OrigInvokeServer or not IsNativeC(CurInvoke) then
-                        HandleDetection("RemoteSpy", "InvokeServer hook")
-                        return
-                    end
+                    CheckSnapshot(HttpGetSnap, function() return game.HttpGet end, false, "HttpSpy", "HttpGet")
+                    if Triggered then return end
 
-                    if GetRawMT then
-                        local okMT, mt = pcall(GetRawMT, game)
-                        if okMT and type(mt) == "table" then
-                            local CurNC = mt.__namecall
-                            if (OrigNamecall and CurNC ~= OrigNamecall) or (CurNC and not IsNativeC(CurNC)) then
-                                HandleDetection("RemoteSpy", "__namecall hook")
-                                return
-                            end
-                        end
-                    end
-
-                    if OrigHttpGet then
-                        local okH, CurHttpGet = pcall(function() return game.HttpGet end)
-                        if okH and CurHttpGet ~= OrigHttpGet then
-                            HandleDetection("HttpSpy", "HttpGet hook")
-                            return
-                        end
-                    end
-
-                    if OrigRequest then
-                        local CurReq = request or http_request or (syn and syn.request) or (http and http.request) or (fluxus and fluxus.request)
-                        if CurReq and CurReq ~= OrigRequest then
-                            HandleDetection("HttpSpy", "request hook")
-                            return
-                        end
-                    end
+                    CheckSnapshot(RequestSnap, function()
+                        return request or http_request or (syn and syn.request) or (http and http.request) or (fluxus and fluxus.request)
+                    end, false, "HttpSpy", "request")
                 end
 
                 local function CheckGlobals()
@@ -6519,7 +6543,7 @@ do
                 end
 
                 local function InspectGui(Obj)
-                    if Triggered or not Obj or not Obj.Parent then return end
+                    if Triggered or not Library or not Obj or not Obj.Parent then return end
                     if Library.WhitelistedGuis[Obj] then return end
                     if NativeCoreGuis[Obj.Name] then return end
 
@@ -6588,22 +6612,25 @@ do
                 end
 
                 for c = 1, #Containers do
+                    if Triggered or not Library then return end
                     local Container = Containers[c]
                     local okCh, Children = pcall(function() return Container:GetChildren() end)
                     if okCh and Children then
                         for i = 1, #Children do
+                            if Triggered or not Library then return end
                             InspectGui(Children[i])
                         end
                     end
 
+                    if Triggered or not Library then return end
                     pcall(function()
                         Library:Connect(Container.ChildAdded, function(Child)
-                            if Triggered or Library.WhitelistedGuis[Child] or NativeCoreGuis[Child.Name] then
+                            if Triggered or not Library or Library.WhitelistedGuis[Child] or NativeCoreGuis[Child.Name] then
                                 return
                             end
                             InspectGui(Child)
                             task.delay(0.3, function()
-                                if not Triggered and Child and Child.Parent then
+                                if not Triggered and Library and Child and Child.Parent then
                                     InspectGui(Child)
                                 end
                             end)
@@ -6612,13 +6639,17 @@ do
                 end
 
                 CheckHooks()
+                if Triggered or not Library then return end
+
                 CheckGlobals()
+                if Triggered or not Library then return end
 
                 Library:Thread(function()
                     while not Triggered and Library and Library.ProtectionActive do
                         task.wait(ScanInterval)
                         if Triggered or not Library then break end
                         CheckHooks()
+                        if Triggered or not Library then break end
                         CheckGlobals()
                     end
                 end)
