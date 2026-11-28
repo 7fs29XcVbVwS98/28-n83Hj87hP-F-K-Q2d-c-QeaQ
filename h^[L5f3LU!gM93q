@@ -3563,7 +3563,7 @@ do
                         Parent = Items["Canvas"].Instance,
                         AnchorPoint = Vector2.new(0.5, 0.5),
                         Position = UDim2.new(0.5, 0, 0.5, 0),
-                        Size = UDim2.new(0, 96, 0, 154),
+                        Size = UDim2.new(0, 108, 0, 156),
                         BackgroundTransparency = 1,
                         BorderSizePixel = 0
                     })
@@ -3586,7 +3586,7 @@ do
                     local Camera = Instance.new("Camera")
                     Camera.Name = "\0"
                     Camera.FieldOfView = 45
-                    local CamDist = 11.5
+                    local CamDist = 7.8
                     local RigYaw = math.pi
                     Camera.CFrame = CFrame.new(Vector3.new(0, 0, -CamDist), Vector3.new(0, 0, 0))
                     Camera.Parent = Items["Viewport"].Instance
@@ -3620,10 +3620,10 @@ do
                             CharacterModel:PivotTo(CharacterModel:GetPivot() + Offset)
 
                             local HalfTan = math.tan(math.rad(Camera.FieldOfView * 0.5))
-                            local Aspect = 96 / 154
-                            local DistY = (Size.Y * 1.25) / (2 * HalfTan)
-                            local DistX = (Size.X * 1.35) / (2 * HalfTan * Aspect)
-                            CamDist = math.max(DistY, DistX, 11.5)
+                            local Aspect = 108 / 156
+                            local DistY = (Size.Y * 1.04) / (2 * HalfTan)
+                            local DistX = (Size.X * 1.04) / (2 * HalfTan * Aspect)
+                            CamDist = math.max(DistY, DistX) + (Size.Z * 0.5)
                             Camera.CFrame = CFrame.new(
                                 Vector3.new(math.sin(RigYaw) * CamDist, 0, math.cos(RigYaw) * CamDist),
                                 Vector3.new(0, 0, 0)
