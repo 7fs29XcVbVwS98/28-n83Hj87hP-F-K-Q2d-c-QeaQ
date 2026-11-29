@@ -2102,9 +2102,13 @@ do
                 if type(Elements) ~= "table" then
                     return
                 end
-                Library.WatermarkElements = Elements
+                local Copy = { }
+                for i = 1, #Elements do
+                    Copy[i] = Elements[i]
+                end
+                Library.WatermarkElements = Copy
                 if Library.ActiveWatermark and Library.ActiveWatermark.SetElements then
-                    Library.ActiveWatermark:SetElements(Elements)
+                    Library.ActiveWatermark:SetElements(Copy)
                 end
             end
 
@@ -2118,10 +2122,19 @@ do
             Library.Watermark = function(Self, Params)
                 Params = Params or { }
 
+                local SourceElements = Params.Elements or Params.elements or Library.WatermarkElements
+                local InitialElements = { }
+                if type(SourceElements) == "table" then
+                    for i = 1, #SourceElements do
+                        InitialElements[i] = SourceElements[i]
+                    end
+                end
+                Library.WatermarkElements = InitialElements
+
                 local Watermark = {
                     Name = Params.Name or Params.name or "Watermark",
                     SubName = Params.SubName or Params.subname or "",
-                    Elements = Params.Elements or Params.elements or Library.WatermarkElements,
+                    Elements = InitialElements,
                     AutoUpdate = Params.AutoUpdate ~= false,
 
                     Items = { }
@@ -2277,6 +2290,9 @@ do
                     end)
                     if okInfo and type(Info) == "table" and type(Info.Name) == "string" and #Info.Name > 0 then
                         CachedPlaceName = Info.Name
+                        if Watermark.AutoUpdate and Items["Watermark"].Instance and Items["Watermark"].Instance.Parent then
+                            Watermark:RefreshElements()
+                        end
                     end
                 end)
 
@@ -2350,7 +2366,10 @@ do
                     Items["Text"].Instance.Text = tostring(Text)
                 end
 
-                function Watermark:SetSubText(Text)
+                function Watermark:SetSubText(Text, Force)
+                    if Watermark.AutoUpdate and not Force then
+                        return
+                    end
                     Watermark.AutoUpdate = false
                     ApplySubTextRaw(Text)
                 end
@@ -2359,7 +2378,11 @@ do
                     if type(Elements) ~= "table" then
                         return
                     end
-                    Watermark.Elements = Elements
+                    local Copy = { }
+                    for i = 1, #Elements do
+                        Copy[i] = Elements[i]
+                    end
+                    Watermark.Elements = Copy
                     Watermark.AutoUpdate = true
                     Watermark:RefreshElements()
                 end
@@ -4001,16 +4024,76 @@ do
                     WorldModel.Name = "\0"
                     WorldModel.Parent = Items["Viewport"].Instance
 
+                    local GridModel = nil
+                    if Params.ShowGrid ~= false then
+                        GridModel = Instance.new("Model")
+                        GridModel.Name = "\0"
+
+                        local GridOrigin = Instance.new("Part")
+                        GridOrigin.Name = "\0"
+                        GridOrigin.Size = Vector3.new(0.05, 0.05, 0.05)
+                        GridOrigin.CFrame = CFrame.new(0, 0, 0)
+                        GridOrigin.Anchored = true
+                        GridOrigin.CanCollide = false
+                        GridOrigin.CastShadow = false
+                        GridOrigin.Transparency = 1
+                        GridOrigin.Parent = GridModel
+                        GridModel.PrimaryPart = GridOrigin
+
+                        local GridStep = Params.GridStep or 1.6
+                        local HalfCells = Params.GridHalfCells or 8
+                        local MaxExtent = HalfCells * GridStep
+                        local SegCount = 8
+                        local SegLen = (MaxExtent * 2) / SegCount
+                        local LineThick = 0.035
+                        local LineColor = Params.GridColor or Color3.fromRGB(92, 92, 98)
+
+                        local function MakeGridBar(CX, CZ, SX, SZ)
+                            local Dist = math.sqrt(CX * CX + CZ * CZ)
+                            if Dist > MaxExtent * 1.05 then
+                                return
+                            end
+                            local t = clamp(Dist / MaxExtent, 0, 1)
+                            local Bar = Instance.new("Part")
+                            Bar.Name = "\0"
+                            Bar.Anchored = true
+                            Bar.CanCollide = false
+                            Bar.CastShadow = false
+                            Bar.TopSurface = Enum.SurfaceType.Smooth
+                            Bar.BottomSurface = Enum.SurfaceType.Smooth
+                            Bar.Material = Enum.Material.SmoothPlastic
+                            Bar.Color = LineColor
+                            Bar.Transparency = 0.42 + (t * t) * 0.55
+                            Bar.Size = Vector3.new(SX, 0.015, SZ)
+                            Bar.CFrame = CFrame.new(CX, 0, CZ)
+                            Bar.Parent = GridModel
+                        end
+
+                        for i = -HalfCells, HalfCells do
+                            local Coord = i * GridStep
+                            for s = 0, SegCount - 1 do
+                                local Mid = -MaxExtent + (s + 0.5) * SegLen
+                                MakeGridBar(Mid, Coord, SegLen, LineThick)
+                                MakeGridBar(Coord, Mid, LineThick, SegLen)
+                            end
+                        end
+
+                        GridModel.Parent = WorldModel
+                    end
+
                     local Camera = Instance.new("Camera")
                     Camera.Name = "\0"
-                    Camera.FieldOfView = 30
+                    Camera.FieldOfView = 35
                     pcall(function()
                         Camera.FieldOfViewMode = Enum.FieldOfViewMode.Vertical
                     end)
                     local CamDist = 14
                     local RigYaw = math.pi
                     local RigSize = Vector3.new(4, 5, 1)
-                    Camera.CFrame = CFrame.new(Vector3.new(0, 0, -CamDist), Vector3.new(0, 0, 0))
+                    if GridModel then
+                        GridModel:PivotTo(CFrame.new(0, -RigSize.Y * 0.5 - 0.02, 0))
+                    end
+                    Camera.CFrame = CFrame.new(Vector3.new(0, CamDist * 0.27, -CamDist), Vector3.new(0, -0.15, 0))
                     Camera.Parent = Items["Viewport"].Instance
                     Items["Viewport"].Instance.CurrentCamera = Camera
 
@@ -4332,7 +4415,7 @@ do
                     end
 
                     local HalfH = tan(rad(Camera.FieldOfView * 0.5))
-                    local LookTarget = Vector3_new(0, 0, 0)
+                    local LookTarget = Vector3_new(0, -0.15, 0)
                     local LastVpW, LastVpH, LastYaw, LastRigY = -1, -1, -999, -1
 
                     local function UpdateCameraAndBox(Force)
@@ -4352,12 +4435,12 @@ do
                         local Aspect = vpW / vpH
                         local HalfW = HalfH * Aspect
 
-                        local DistY = (RigSize.Y / 0.65) / (2 * HalfH) + (RigSize.Z * 0.5)
-                        local DistX = (RigSize.X / 0.65) / (2 * HalfW) + (RigSize.Z * 0.5)
+                        local DistY = (RigSize.Y / 0.58) / (2 * HalfH) + (RigSize.Z * 0.5)
+                        local DistX = (RigSize.X / 0.58) / (2 * HalfW) + (RigSize.Z * 0.5)
                         CamDist = max(DistY, DistX)
 
                         local CamCF = CFrame_new(
-                            Vector3_new(sin(RigYaw) * CamDist, 0, cos(RigYaw) * CamDist),
+                            Vector3_new(sin(RigYaw) * CamDist, CamDist * 0.27, cos(RigYaw) * CamDist),
                             LookTarget
                         )
                         Camera.CFrame = CamCF
@@ -4423,6 +4506,9 @@ do
                             local Offset = Vector3.new(0, 0, 0) - CF.Position
                             CharacterModel:PivotTo(CharacterModel:GetPivot() + Offset)
                             RigSize = Size
+                            if GridModel then
+                                GridModel:PivotTo(CFrame.new(0, -RigSize.Y * 0.5 - 0.02, 0))
+                            end
                             UpdateCameraAndBox(true)
                             Preview:RefreshLayout()
                         end
@@ -6076,7 +6162,11 @@ do
                             return
                         end
 
-                        Dropdown.Value = Value
+                        local Copy = { }
+                        for i = 1, #Value do
+                            Copy[i] = Value[i]
+                        end
+                        Dropdown.Value = Copy
 
                         for _, OptionData in Dropdown.Options do
                             OptionData.IsSelected = false
@@ -6092,8 +6182,8 @@ do
                             end
                         end
 
-                        Flags[Dropdown.Flag] = Value
-                        Items["Value"].Instance.Text = #Value > 0 and table.concat(Value, ", ") or "..."
+                        Flags[Dropdown.Flag] = Dropdown.Value
+                        Items["Value"].Instance.Text = #Dropdown.Value > 0 and table.concat(Dropdown.Value, ", ") or "..."
                     else
                         if not Dropdown.Options[Value] then
                             return
