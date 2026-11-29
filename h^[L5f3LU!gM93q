@@ -1,3 +1,4 @@
+
 do
     if getgenv().Library and getgenv().Library.Exit then
         getgenv().Library:Exit()
@@ -52,7 +53,15 @@ do
         Directory = "Radiance",
         Folders = {
             Assets = "/Assets",
+            Icons = "/Assets/Icons",
             Configs = "/Configs"
+        },
+
+        Icons = {
+            -- Ex: "https://raw.githubusercontent.com/TON_USER/TON_REPO/main/lucide-png/%s.png"
+            LucideBaseUrl = "",
+            -- Optionnel: mapping direct nom Lucide -> rbxassetid://...
+            Map = { },
         },
 
         FontSize = 12,
@@ -113,13 +122,13 @@ do
             ["Ampersand"]         = "&",
             ["Quote"]             = "'",
             ["LeftParenthesis"]   = "(",
-            ["RightParenthesis"]  = " )",
+            ["RightParenthesis"]  = ")",
             ["Asterisk"]          = "*",
             ["Plus"]              = "+",
             ["Comma"]             = ",",
             ["Minus"]             = "-",
             ["Period"]            = ".",
-            ["Slash"]             = "`",
+            ["Slash"]             = "/",
             ["Three"]             = "3",
             ["Seven"]             = "7",
             ["Eight"]             = "8",
@@ -131,7 +140,7 @@ do
             ["Equals"]            = "=",
             ["At"]                = "@",
             ["LeftBracket"]       = "LeftBracket",
-            ["RightBracket"]      = "RightBracked",
+            ["RightBracket"]      = "RightBracket",
             ["BackSlash"]         = "BackSlash",
             ["Caret"]             = "^",
             ["Underscore"]        = "_",
@@ -175,8 +184,8 @@ do
             makefolder(Library.Directory)
         end
 
-        for _, Folder in Library.Folders do
-            if not isfolder(Library.Directory .. Folder) then
+        for _, Folder in ipairs({ Library.Folders.Assets, Library.Folders.Icons, Library.Folders.Configs }) do
+            if Folder and not isfolder(Library.Directory .. Folder) then
                 makefolder(Library.Directory .. Folder)
             end
         end
@@ -231,6 +240,77 @@ do
                 Id = "Tahoma8PTBOLD",
                 Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/TAHOMA-8PT-BOLD-WINDOWS-XP.TTF"
             })
+        end
+
+        local function SanitizeFileName(Name)
+            return (tostring(Name):gsub("[^%w%._%-]", "_"))
+        end
+
+        Library.LoadAsset = function(Self, FileName, Url)
+            if type(FileName) ~= "string" or FileName == "" or type(Url) ~= "string" or Url == "" then
+                return nil
+            end
+
+            local AssetPath = Library.Directory .. Library.Folders.Assets .. "/" .. FileName
+            if not isfile(AssetPath) then
+                local Ok, Body = pcall(function()
+                    return game:HttpGet(Url)
+                end)
+                if not Ok or type(Body) ~= "string" or #Body == 0 then
+                    warn("[Radiance] Failed to download asset: " .. tostring(Url))
+                    return nil
+                end
+                local OkWrite, ErrWrite = pcall(writefile, AssetPath, Body)
+                if not OkWrite then
+                    warn("[Radiance] Failed to write asset: " .. tostring(ErrWrite))
+                    return nil
+                end
+            end
+
+            local OkAsset, AssetId = pcall(getcustomasset, AssetPath)
+            if not OkAsset then
+                warn("[Radiance] Failed to load custom asset: " .. tostring(AssetId))
+                return nil
+            end
+            return AssetId
+        end
+
+        Library.ResolveIcon = function(Self, Icon)
+            if not Icon or Icon == "" then
+                return nil
+            end
+
+            if type(Icon) == "table" then
+                if Icon.Url then
+                    local FileName = Icon.FileName or SanitizeFileName(Icon.Url:match("([^/%?]+)") or "logo.png")
+                    return Library:LoadAsset(FileName, Icon.Url)
+                end
+                return nil
+            end
+
+            if type(Icon) ~= "string" then
+                return nil
+            end
+
+            if Icon:sub(1, 13) == "rbxassetid://" or Icon:find("roblox.com/asset", 1, true) then
+                return Icon
+            end
+
+            if Icon:sub(1, 7) == "http://" or Icon:sub(1, 8) == "https://" then
+                local FileName = SanitizeFileName(Icon:match("([^/%?]+)") or "asset.png")
+                return Library:LoadAsset(FileName, Icon)
+            end
+
+            if Library.Icons.Map[Icon] then
+                return Library.Icons.Map[Icon]
+            end
+
+            if Library.Icons.LucideBaseUrl ~= "" then
+                local Url = string.format(Library.Icons.LucideBaseUrl, Icon)
+                return Library:LoadAsset("Icons/" .. SanitizeFileName(Icon) .. ".png", Url)
+            end
+
+            return nil
         end
 
         local CachedTweenInfo = nil
@@ -763,8 +843,9 @@ do
         end
 
         Library.Round = function(Self, Number, Float)
-            local Multiplier = 1 / (Float or 1)
-            return math.floor(Number * Multiplier) / Multiplier
+            local Step = (type(Float) == "number" and Float > 0) and Float or 1
+            local Multiplier = 1 / Step
+            return math.floor(Number * Multiplier + 0.5) / Multiplier
         end
 
         Library.GetConfig = function(Self)
@@ -850,11 +931,11 @@ do
 
             for Property, Value in ThemeData.Properties do
                 if type(Value) == "string" then
-                    if not Library.Theme[Value] then
+                    if Library.Theme[Value] ~= nil then
+                        Object[Property] = Library.Theme[Value]
+                    else
                         Object[Property] = Value
                     end
-
-                    Object[Property] = Library.Theme[Value]
                 else
                     Object[Property] = Value()
                 end
@@ -1756,10 +1837,8 @@ do
                     if string.find(tostring(Key), "Enum") then
                         Keybind.Key = tostring(Key)
 
-                        Key = Key.Name == "Backspace" and "None" or Key.Name
-
-                        local KeyString = Keys[Keybind.Key] or string.gsub(Key, "Enum.", "") or "None"
-                        local TextToDisplay = string.gsub(string.gsub(KeyString, "KeyCode.", ""), "UserInputType.", "") or "None"
+                        local ShortName = Key.Name == "Backspace" and "None" or Key.Name
+                        local TextToDisplay = Keys[ShortName] or ShortName or "None"
 
                         Keybind.Value = TextToDisplay
                         Items["KeyButton"].Instance.Text = TextToDisplay
@@ -1776,7 +1855,6 @@ do
 
                         Update()
                     elseif type(Key) == "table" then
-                        local RealKey = Key.Key == "Backspace" and "None" or Key.Key
                         Keybind.Key = tostring(Key.Key)
 
                         if Key.Mode then
@@ -1787,10 +1865,11 @@ do
                             Keybind:SetMode("Toggle")
                         end
 
-                        local KeyString = Keys[Keybind.Key] or string.gsub(tostring(RealKey), "Enum.", "") or RealKey
-                        local TextToDisplay = KeyString and string.gsub(string.gsub(KeyString, "KeyCode.", ""), "UserInputType.", "") or "None"
-
-                        TextToDisplay = string.gsub(string.gsub(KeyString, "KeyCode.", ""), "UserInputType.", "")
+                        local ShortName = string.gsub(Keybind.Key, "^Enum%.[^%.]+%.", "")
+                        if ShortName == "Backspace" then
+                            ShortName = "None"
+                        end
+                        local TextToDisplay = Keys[ShortName] or ShortName or "None"
 
                         Keybind.Value = TextToDisplay
                         Items["KeyButton"].Instance.Text = TextToDisplay
@@ -1915,6 +1994,8 @@ do
                 local Watermark = {
                     Name = Params.Name or Params.name or "Watermark",
                     SubName = Params.SubName or Params.subname or "SubName",
+                    Logo = Params.Logo or Params.logo or nil,
+                    LogoSize = Params.LogoSize or Params.logosize or 13,
 
                     Items = { }
                 }
@@ -2033,20 +2114,52 @@ do
                         PaddingLeft = UDim.new(0, 8)
                     })
 
+                    Items["TitleContent"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Title"].Instance,
+                        AnchorPoint = Vector2.new(0, 0.5),
+                        Position = UDim2.new(0, 0, 0.5, -2),
+                        Size = UDim2.new(0, 0, 0, 15),
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        AutomaticSize = Enum.AutomaticSize.X
+                    })
+
+                    Library:Create("UIListLayout", {
+                        Name = "\0",
+                        Parent = Items["TitleContent"].Instance,
+                        FillDirection = Enum.FillDirection.Horizontal,
+                        VerticalAlignment = Enum.VerticalAlignment.Center,
+                        Padding = UDim.new(0, 5),
+                        SortOrder = Enum.SortOrder.LayoutOrder
+                    })
+
+                    local ResolvedLogo = Library:ResolveIcon(Watermark.Logo)
+                    Items["Logo"] = Library:Create("ImageLabel", {
+                        Name = "\0",
+                        Parent = Items["TitleContent"].Instance,
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        Size = UDim2.new(0, Watermark.LogoSize, 0, Watermark.LogoSize),
+                        ScaleType = Enum.ScaleType.Fit,
+                        Image = ResolvedLogo or "",
+                        Visible = ResolvedLogo ~= nil,
+                        LayoutOrder = 1
+                    })
+
                     Items["Text"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.BoldFont,
                         TextSize = Library.FontSize,
-                        Parent = Items["Title"].Instance,
+                        Parent = Items["TitleContent"].Instance,
                         RichText = true,
                         TextColor3 = Library.Theme["Text"],
                         Text = Watermark.Name,
                         Size = UDim2.new(0, 0, 0, 15),
-                        AnchorPoint = Vector2.new(0, 0.5),
                         BorderSizePixel = 0,
                         BackgroundTransparency = 1,
-                        Position = UDim2.new(0, 0, 0.5, -2),
-                        AutomaticSize = Enum.AutomaticSize.X
+                        AutomaticSize = Enum.AutomaticSize.X,
+                        LayoutOrder = 2
                     }):AddToTheme({TextColor3 = 'Text'})
 
                     Library:Create("UIStroke", {
@@ -2094,6 +2207,12 @@ do
 
                 function Watermark:SetText(Text)
                     Items["Text"].Instance.Text = tostring(Text)
+                end
+
+                function Watermark:SetLogo(Logo)
+                    local Asset = Library:ResolveIcon(Logo)
+                    Items["Logo"].Instance.Image = Asset or ""
+                    Items["Logo"].Instance.Visible = Asset ~= nil
                 end
 
                 function Watermark:SetSubText(Text)
@@ -4315,6 +4434,8 @@ do
 
                 local Page = {
                     Name = Params.Name or Params.name or "Page",
+                    Icon = Params.Icon or Params.icon or nil,
+                    IconSize = Params.IconSize or Params.iconsize or 12,
 
                     Window = Self,
                     ColumnsData = { },
@@ -4346,20 +4467,55 @@ do
                         PaddingLeft = UDim.new(0, 7)
                     })
 
+                    Items["TabContent"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Inactive"].Instance,
+                        AnchorPoint = Vector2.new(0, 0.5),
+                        Position = UDim2.new(0, 0, 0.5, 0),
+                        Size = UDim2.new(0, 0, 0, 15),
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        AutomaticSize = Enum.AutomaticSize.X,
+                        ZIndex = 2
+                    })
+
+                    Library:Create("UIListLayout", {
+                        Name = "\0",
+                        Parent = Items["TabContent"].Instance,
+                        FillDirection = Enum.FillDirection.Horizontal,
+                        VerticalAlignment = Enum.VerticalAlignment.Center,
+                        Padding = UDim.new(0, 5),
+                        SortOrder = Enum.SortOrder.LayoutOrder
+                    })
+
+                    local ResolvedIcon = Library:ResolveIcon(Page.Icon)
+                    Items["Icon"] = Library:Create("ImageLabel", {
+                        Name = "\0",
+                        Parent = Items["TabContent"].Instance,
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        Size = UDim2.new(0, Page.IconSize, 0, Page.IconSize),
+                        ScaleType = Enum.ScaleType.Fit,
+                        Image = ResolvedIcon or "",
+                        ImageColor3 = Library.Theme["Inactive Text"],
+                        Visible = ResolvedIcon ~= nil,
+                        ZIndex = 2,
+                        LayoutOrder = 1
+                    }):AddToTheme({ImageColor3 = 'Inactive Text'})
+
                     Items["Text"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.BoldFont,
                         TextSize = Library.FontSize,
-                        Parent = Items["Inactive"].Instance,
+                        Parent = Items["TabContent"].Instance,
                         TextColor3 = Library.Theme["Inactive Text"],
                         Text = Page.Name,
                         AutomaticSize = Enum.AutomaticSize.X,
-                        AnchorPoint = Vector2.new(0, 0.5),
                         Size = UDim2.new(0, 0, 0, 15),
                         BackgroundTransparency = 1,
-                        Position = UDim2.new(0, 0, 0.5, 0),
                         BorderSizePixel = 0,
-                        ZIndex = 2
+                        ZIndex = 2,
+                        LayoutOrder = 2
                     }):AddToTheme({TextColor3 = 'Inactive Text'})
 
                     Library:Create("UIStroke", {
@@ -4529,12 +4685,14 @@ do
                     if Old then
                         Old.Items["Text"]:ChangeItemTheme({TextColor3 = "Inactive Text"})
                         Old.Items["Text"]:Tween({TextColor3 = Library.Theme["Inactive Text"]})
+                        Old.Items["Icon"]:ChangeItemTheme({ImageColor3 = "Inactive Text"})
+                        Old.Items["Icon"]:Tween({ImageColor3 = Library.Theme["Inactive Text"]})
 
                         Old.Items["Hide2"]:Tween({BackgroundTransparency = 0})
                         Old.Items["Hide"].Instance.Visible = false
 
                         Old.Items["Inactive"].Instance.Size = UDim2.new(0, 0, 0, 21)
-                        Old.Items["Text"].Instance.Position = UDim2.new(0, 0, 0.5, 0)
+                        Old.Items["TabContent"].Instance.Position = UDim2.new(0, 0, 0.5, 0)
 
                         Old.Items["Page"]:FadeDescendants(false, function()
                             Old.Items["Page"].Instance.Parent = Library.UnusedHolder.Instance
@@ -4549,12 +4707,14 @@ do
 
                     Items["Text"]:ChangeItemTheme({TextColor3 = "Text"})
                     Items["Text"]:Tween({TextColor3 = Library.Theme.Text})
+                    Items["Icon"]:ChangeItemTheme({ImageColor3 = "Accent"})
+                    Items["Icon"]:Tween({ImageColor3 = Library.Theme.Accent})
 
                     Items["Hide2"]:Tween({BackgroundTransparency = 1})
                     Items["Hide"].Instance.Visible = true
 
                     Items["Inactive"].Instance.Size = UDim2.new(0, 0, 0, 20)
-                    Items["Text"].Instance.Position = UDim2.new(0, 0, 0.5, 1)
+                    Items["TabContent"].Instance.Position = UDim2.new(0, 0, 0.5, 1)
 
                     Page.Window.Current = Page
                 end
@@ -5344,7 +5504,7 @@ do
                     Min = Params.Min or Params.min or 0,
                     Max = Params.Max or Params.max or 100,
                     Callback = Params.Callback or Params.callback or function() end,
-                    Decimals = Params.Decimals or Params.decimals or 0,
+                    Decimals = (Params.Decimals ~= nil and Params.Decimals) or (Params.decimals ~= nil and Params.decimals) or 1,
                     Suffix = Params.Suffix or Params.suffix or "",
 
                     Window = Self.Window,
@@ -5464,7 +5624,9 @@ do
                 function Slider:Set(Value)
                     Slider.Value = Library:Round(math.clamp(Value, Slider.Min, Slider.Max), Slider.Decimals)
 
-                    Items["Accent"]:Tween({Size = UDim2.new((Slider.Value - Slider.Min) / (Slider.Max - Slider.Min), 0, 1, 0)}, GetQuartTweenInfo())
+                    local Range = Slider.Max - Slider.Min
+                    local Ratio = Range ~= 0 and ((Slider.Value - Slider.Min) / Range) or 0
+                    Items["Accent"]:Tween({Size = UDim2.new(Ratio, 0, 1, 0)}, GetQuartTweenInfo())
                     Items["Value"].Instance.Text = string.format("%s%s", Slider.Value, Slider.Suffix)
 
                     Flags[Slider.Flag] = Slider.Value
@@ -5707,8 +5869,13 @@ do
 
                         Dropdown.Value = Value
 
-                        for Index, Value in Value do
-                            local OptionData = Dropdown.Options[Value]
+                        for _, OptionData in Dropdown.Options do
+                            OptionData.IsSelected = false
+                            OptionData:ToggleState("Inactive")
+                        end
+
+                        for Index, ItemValue in Value do
+                            local OptionData = Dropdown.Options[ItemValue]
 
                             if OptionData then
                                 OptionData.IsSelected = true
@@ -5717,7 +5884,7 @@ do
                         end
 
                         Flags[Dropdown.Flag] = Value
-                        Items["Value"].Instance.Text = table.concat(Value, ", ")
+                        Items["Value"].Instance.Text = #Value > 0 and table.concat(Value, ", ") or "..."
                     else
                         if not Dropdown.Options[Value] then
                             return
@@ -5888,7 +6055,7 @@ do
 
                     if Dropdown.IsOpen then
                         OptionHolder.Position = UDim2.new(0, RealDropdown.AbsolutePosition.X, 0, RealDropdown.AbsolutePosition.Y + RealDropdown.AbsoluteSize.Y + GuiInset)
-                        OptionHolder.Size = UDim2.new(0, RealDropdown.AbsoluteSize.X, 0, Dropdown.MaxSize)
+                        OptionHolder.Size = UDim2.new(0, RealDropdown.AbsoluteSize.X, 0, Dropdown.MaxSize or 0)
 
                         OptionHolder.Parent = Library.Holder.Instance
                         Items["OptionHolder"]:Tween({Position = UDim2.new(0, RealDropdown.AbsolutePosition.X, 0, RealDropdown.AbsolutePosition.Y + RealDropdown.AbsoluteSize.Y + 10 + GuiInset)})
@@ -7074,7 +7241,7 @@ do
             end
 
             Library.InitWindow = function(Self)
-                local SettingsPage = Self:Page({Name = "settings"}) do
+                local SettingsPage = Self:Page({Name = "settings", Icon = "settings"}) do
                     local ConfigsSection = SettingsPage:Section({Name = "configs", Side = 2}) do
                         local ConfigsDropdown = ConfigsSection:Dropdown({
                             Name = "configs",
