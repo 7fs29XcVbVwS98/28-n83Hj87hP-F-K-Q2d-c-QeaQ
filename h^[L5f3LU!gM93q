@@ -1,7 +1,8 @@
 
 do
+    local getgenv = getgenv or function() return _G end
     if getgenv().Library and getgenv().Library.Exit then
-        getgenv().Library:Exit()
+        pcall(function() getgenv().Library:Exit() end)
     end
 
     local cloneref = cloneref or function(Object) return Object end
@@ -16,11 +17,22 @@ do
     local CoreGui = cloneref(game:GetService("CoreGui"))
 
     local gethui = gethui or function() return CoreGui end
+    local isfolder_fn = isfolder or function() return false end
+    local makefolder_fn = makefolder or function() end
+    local isfile_fn = isfile or function() return false end
+    local writefile_fn = writefile or function() end
+    local readfile_fn = readfile or function() return "" end
+    local delfile_fn = delfile or function() end
+    local listfiles_fn = listfiles or function() return { } end
+    local getcustomasset_fn = getcustomasset or getsynasset or nil
+    local http_req_fn = request or http_request or (syn and syn.request) or (http and http.request) or (fluxus and fluxus.request)
 
-    local LocalPlayer = cloneref(Players.LocalPlayer)
+    local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+    LocalPlayer = cloneref(LocalPlayer)
     local IsMobile = UserInputService.TouchEnabled or false
     local GuiInset = GuiService:GetGuiInset().Y
-    local Mouse = cloneref(LocalPlayer:GetMouse())
+    local okMouse, RawMouse = pcall(function() return LocalPlayer:GetMouse() end)
+    local Mouse = (okMouse and RawMouse) and cloneref(RawMouse) or nil
 
     local clamp = math.clamp
     local floor = math.floor
@@ -53,15 +65,14 @@ do
         Directory = "Radiance",
         Folders = {
             Assets = "/Assets",
-            Icons = "/Assets/Icons",
             Configs = "/Configs"
         },
 
         Icons = {
-            -- Ex: "https://raw.githubusercontent.com/TON_USER/TON_REPO/main/lucide-png/%s.png"
-            LucideBaseUrl = "",
-            -- Optionnel: mapping direct nom Lucide -> rbxassetid://...
-            Map = { },
+            Provider = "lucide",
+            Url = "https://molto.pages.dev/source.lua",
+            Molto = nil,
+            LoadAttempted = false,
         },
 
         FontSize = 12,
@@ -180,15 +191,17 @@ do
             ["RightAlt"]          = "RightAlt"
         }
 
-        if not isfolder(Library.Directory) then
-            makefolder(Library.Directory)
-        end
-
-        for _, Folder in ipairs({ Library.Folders.Assets, Library.Folders.Icons, Library.Folders.Configs }) do
-            if Folder and not isfolder(Library.Directory .. Folder) then
-                makefolder(Library.Directory .. Folder)
+        pcall(function()
+            if not isfolder_fn(Library.Directory) then
+                makefolder_fn(Library.Directory)
             end
-        end
+
+            for _, Folder in ipairs({ Library.Folders.Assets, Library.Folders.Configs }) do
+                if Folder and not isfolder_fn(Library.Directory .. Folder) then
+                    makefolder_fn(Library.Directory .. Folder)
+                end
+            end
+        end)
 
         local Themes = {
             ["Preset"] = {
@@ -208,109 +221,261 @@ do
 
         Library.Theme = Themes.Preset
 
-        local CustomFont = { } do
-            function CustomFont:New(Name, Weight, Style, Data)
-                if not isfile(Data.Id) then
-                    writefile(Data.Id, game:HttpGet(Data.Url))
-                end
-
-                local Data = {
-                    name = Name,
-                    faces = {
-                        {
-                            name = Name,
-                            weight = Weight,
-                            style = Style,
-                            assetId = getcustomasset(Data.Id)
-                        }
-                    }
-                }
-
-                local FontPath = Library.Directory .. Library.Folders.Assets .. "/" .. Name .. ".font"
-                writefile(FontPath, HttpService:JSONEncode(Data))
-                return Font.new(getcustomasset(FontPath))
+        local function NormalizeGitHubUrl(Url)
+            if type(Url) ~= "string" then
+                return Url
             end
+            local u, r, b, p = Url:match("^https?://github%.com/([^/]+)/([^/]+)/blob/([^/]+)/(.+)$")
+            if u and r and b and p then
+                return string.format("https://raw.githubusercontent.com/%s/%s/%s/%s", u, r, b, p)
+            end
+            u, r, b, p = Url:match("^https?://github%.com/([^/]+)/([^/]+)/raw/refs/heads/([^/]+)/(.+)$")
+            if u and r and b and p then
+                return string.format("https://raw.githubusercontent.com/%s/%s/%s/%s", u, r, b, p)
+            end
+            u, r, b, p = Url:match("^https?://github%.com/([^/]+)/([^/]+)/raw/([^/]+)/(.+)$")
+            if u and r and b and p then
+                return string.format("https://raw.githubusercontent.com/%s/%s/%s/%s", u, r, b, p)
+            end
+            return Url
+        end
 
-            Library.Font = CustomFont:New("WindowsXPTAHOMA", 400, "Regular", {
-                Id = "WindowsXPTAHOMA",
-                Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/windows-xp-tahoma.ttf"
-            })
+        local function HttpFetch(Url)
+            Url = NormalizeGitHubUrl(Url)
+            if http_req_fn then
+                local ok, res = pcall(http_req_fn, {
+                    Url = Url,
+                    Method = "GET"
+                })
+                if ok and type(res) == "table" and type(res.Body) == "string" and #res.Body > 0 then
+                    local code = res.StatusCode or res.Status or 200
+                    if code >= 200 and code < 300 then
+                        return res.Body
+                    end
+                end
+            end
+            local ok, body = pcall(function()
+                return game:HttpGet(Url)
+            end)
+            if ok and type(body) == "string" and #body > 0 then
+                return body
+            end
+            return nil
+        end
 
-            Library.BoldFont = CustomFont:New("Tahoma8PTBOLD", 400, "Regular", {
-                Id = "Tahoma8PTBOLD",
-                Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/TAHOMA-8PT-BOLD-WINDOWS-XP.TTF"
-            })
+        local function IsValidImageData(Data)
+            if type(Data) ~= "string" or #Data < 16 then
+                return false
+            end
+            if Data:sub(1, 8) == "\137PNG\r\n\026\n" then return true end
+            if Data:sub(1, 3) == "\255\216\255" then return true end
+            if Data:sub(1, 4) == "GIF8" then return true end
+            if Data:sub(1, 4) == "RIFF" and Data:sub(9, 12) == "WEBP" then return true end
+            if Data:sub(1, 2) == "BM" then return true end
+            return false
         end
 
         local function SanitizeFileName(Name)
             return (tostring(Name):gsub("[^%w%._%-]", "_"))
         end
 
+        local CustomFont = { } do
+            function CustomFont:New(Name, Weight, Style, Data, FallbackEnum)
+                local Fallback = Font.fromEnum(FallbackEnum or Enum.Font.Code)
+                if not getcustomasset_fn then
+                    return Fallback
+                end
+                local ok, result = pcall(function()
+                    local TtfPath = Library.Directory .. Library.Folders.Assets .. "/" .. Name .. ".ttf"
+                    local NeedsDownload = not isfile_fn(TtfPath)
+                    if not NeedsDownload then
+                        local okRead, existing = pcall(readfile_fn, TtfPath)
+                        if not okRead or type(existing) ~= "string" or #existing < 1000 or existing:sub(1, 1) == "<" then
+                            NeedsDownload = true
+                        end
+                    end
+
+                    if NeedsDownload then
+                        local Body = HttpFetch(Data.Url)
+                        if not Body or #Body < 1000 or Body:sub(1, 1) == "<" then
+                            error("invalid font payload")
+                        end
+                        writefile_fn(TtfPath, Body)
+                    end
+
+                    local Manifest = {
+                        name = Name,
+                        faces = {
+                            {
+                                name = Name,
+                                weight = Weight,
+                                style = Style,
+                                assetId = getcustomasset_fn(TtfPath)
+                            }
+                        }
+                    }
+
+                    local FontPath = Library.Directory .. Library.Folders.Assets .. "/" .. Name .. ".font"
+                    writefile_fn(FontPath, HttpService:JSONEncode(Manifest))
+                    return Font.new(getcustomasset_fn(FontPath))
+                end)
+                if ok and result then
+                    return result
+                end
+                return Fallback
+            end
+
+            Library.Font = CustomFont:New("WindowsXPTAHOMA", 400, "Regular", {
+                Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/windows-xp-tahoma.ttf"
+            }, Enum.Font.Code)
+
+            Library.BoldFont = CustomFont:New("Tahoma8PTBOLD", 700, "Regular", {
+                Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/TAHOMA-8PT-BOLD-WINDOWS-XP.TTF"
+            }, Enum.Font.GothamBold)
+        end
+
         Library.LoadAsset = function(Self, FileName, Url)
-            if type(FileName) ~= "string" or FileName == "" or type(Url) ~= "string" or Url == "" then
+            if not getcustomasset_fn or type(FileName) ~= "string" or FileName == "" or type(Url) ~= "string" or Url == "" then
                 return nil
+            end
+
+            if not FileName:match("%.[%w]+$") then
+                FileName = FileName .. ".png"
             end
 
             local AssetPath = Library.Directory .. Library.Folders.Assets .. "/" .. FileName
-            if not isfile(AssetPath) then
-                local Ok, Body = pcall(function()
-                    return game:HttpGet(Url)
-                end)
-                if not Ok or type(Body) ~= "string" or #Body == 0 then
-                    warn("[Radiance] Failed to download asset: " .. tostring(Url))
+            local ValidCached = false
+            if isfile_fn(AssetPath) then
+                local okRead, existing = pcall(readfile_fn, AssetPath)
+                if okRead and IsValidImageData(existing) then
+                    ValidCached = true
+                end
+            end
+
+            if not ValidCached then
+                local Body = HttpFetch(Url)
+                if not Body or not IsValidImageData(Body) then
+                    warn("[Radiance] Invalid or unreachable image asset: " .. tostring(Url))
                     return nil
                 end
-                local OkWrite, ErrWrite = pcall(writefile, AssetPath, Body)
-                if not OkWrite then
-                    warn("[Radiance] Failed to write asset: " .. tostring(ErrWrite))
+                local okWrite, errWrite = pcall(writefile_fn, AssetPath, Body)
+                if not okWrite then
+                    warn("[Radiance] Failed to write asset: " .. tostring(errWrite))
                     return nil
                 end
             end
 
-            local OkAsset, AssetId = pcall(getcustomasset, AssetPath)
-            if not OkAsset then
-                warn("[Radiance] Failed to load custom asset: " .. tostring(AssetId))
+            local okAsset, assetId = pcall(getcustomasset_fn, AssetPath)
+            if not okAsset then
+                warn("[Radiance] Failed to load custom asset: " .. tostring(assetId))
                 return nil
             end
-            return AssetId
+            return assetId
         end
 
-        Library.ResolveIcon = function(Self, Icon)
-            if not Icon or Icon == "" then
+        Library.ResolveLogo = function(Self, Logo)
+            if not Logo or Logo == "" then
                 return nil
             end
 
-            if type(Icon) == "table" then
-                if Icon.Url then
-                    local FileName = Icon.FileName or SanitizeFileName(Icon.Url:match("([^/%?]+)") or "logo.png")
-                    return Library:LoadAsset(FileName, Icon.Url)
+            if type(Logo) == "table" then
+                if Logo.Url then
+                    local CleanUrl = NormalizeGitHubUrl(Logo.Url)
+                    local FileName = Logo.FileName or SanitizeFileName(CleanUrl:match("([^/%?]+)$") or "logo.png")
+                    return Library:LoadAsset(FileName, CleanUrl)
                 end
                 return nil
             end
 
-            if type(Icon) ~= "string" then
+            if type(Logo) ~= "string" then
                 return nil
             end
 
-            if Icon:sub(1, 13) == "rbxassetid://" or Icon:find("roblox.com/asset", 1, true) then
-                return Icon
+            if Logo:sub(1, 13) == "rbxassetid://" or Logo:find("roblox.com/asset", 1, true) then
+                return Logo
             end
 
-            if Icon:sub(1, 7) == "http://" or Icon:sub(1, 8) == "https://" then
-                local FileName = SanitizeFileName(Icon:match("([^/%?]+)") or "asset.png")
-                return Library:LoadAsset(FileName, Icon)
-            end
-
-            if Library.Icons.Map[Icon] then
-                return Library.Icons.Map[Icon]
-            end
-
-            if Library.Icons.LucideBaseUrl ~= "" then
-                local Url = string.format(Library.Icons.LucideBaseUrl, Icon)
-                return Library:LoadAsset("Icons/" .. SanitizeFileName(Icon) .. ".png", Url)
+            if Logo:sub(1, 7) == "http://" or Logo:sub(1, 8) == "https://" then
+                local CleanUrl = NormalizeGitHubUrl(Logo)
+                local FileName = SanitizeFileName(CleanUrl:match("([^/%?]+)$") or "logo.png")
+                return Library:LoadAsset(FileName, CleanUrl)
             end
 
             return nil
+        end
+
+        Library.GetMolto = function(Self)
+            if Library.Icons.Molto then
+                return Library.Icons.Molto
+            end
+            if Library.Icons.LoadAttempted then
+                return nil
+            end
+            Library.Icons.LoadAttempted = true
+
+            local Body = HttpFetch(Library.Icons.Url)
+            if not Body then
+                warn("[Radiance] Failed to fetch molto.dev source: " .. tostring(Library.Icons.Url))
+                return nil
+            end
+
+            local okLoad, Chunk = pcall(loadstring, Body)
+            if not okLoad or type(Chunk) ~= "function" then
+                warn("[Radiance] Failed to compile molto.dev source")
+                return nil
+            end
+
+            local okRun, Molto = pcall(Chunk)
+            if not okRun or type(Molto) ~= "table" then
+                warn("[Radiance] Failed to initialize molto.dev: " .. tostring(Molto))
+                return nil
+            end
+
+            if Molto.SetProvider and Library.Icons.Provider then
+                pcall(Molto.SetProvider, Library.Icons.Provider)
+            end
+
+            Library.Icons.Molto = Molto
+            return Molto
+        end
+
+        Library.SetIconProvider = function(Self, Provider)
+            if type(Provider) ~= "string" or Provider == "" then
+                return
+            end
+            Library.Icons.Provider = Provider
+            local Molto = Library:GetMolto()
+            if Molto and Molto.SetProvider then
+                pcall(Molto.SetProvider, Provider)
+            end
+        end
+
+        Library.ApplyIcon = function(Self, Label, IconName, Provider)
+            if not Label or type(IconName) ~= "string" or IconName == "" then
+                return false
+            end
+            local Molto = Library:GetMolto()
+            if not Molto or not Molto.SetIcon then
+                return false
+            end
+
+            local RestoreProvider = nil
+            if Provider and Provider ~= "" and Provider ~= Library.Icons.Provider and Molto.SetProvider then
+                RestoreProvider = Library.Icons.Provider
+                pcall(Molto.SetProvider, Provider)
+            end
+
+            local ok, err = pcall(Molto.SetIcon, Label, IconName)
+
+            if RestoreProvider and Molto.SetProvider then
+                pcall(Molto.SetProvider, RestoreProvider)
+            end
+
+            if not ok then
+                warn("[Radiance] molto.dev SetIcon failed for '" .. tostring(IconName) .. "': " .. tostring(err))
+                return false
+            end
+            return true
         end
 
         local CachedTweenInfo = nil
@@ -399,7 +564,9 @@ do
                 if Index == "Parent" then
                     ParentVal = Value
                 else
-                    Inst[Index] = Value
+                    pcall(function()
+                        Inst[Index] = Value
+                    end)
                 end
             end
             if ParentVal ~= nil then
@@ -625,8 +792,8 @@ do
                 local ScreenSize = Gui.Parent.AbsoluteSize
                 local GuiSize = Gui.AbsoluteSize
 
-                NewX = math.clamp(NewX, 0, ScreenSize.X - GuiSize.X)
-                NewY = math.clamp(NewY, 0, ScreenSize.Y - GuiSize.Y)
+                NewX = math.clamp(NewX, 0, math.max(0, ScreenSize.X - GuiSize.X))
+                NewY = math.clamp(NewY, 0, math.max(0, ScreenSize.Y - GuiSize.Y))
 
                 Self:Tween({Position = UDim2_new(0, NewX, 0, NewY)}, DragTweenInfo)
             end
@@ -823,7 +990,13 @@ do
                 return false
             end
 
-            local MX, MY = Mouse.X, Mouse.Y
+            local MX, MY
+            if Mouse then
+                MX, MY = Mouse.X, Mouse.Y
+            else
+                local Loc = UserInputService:GetMouseLocation()
+                MX, MY = Loc.X, Loc.Y - GuiInset
+            end
             local Pos = Object.AbsolutePosition
             local Size = Object.AbsoluteSize
 
@@ -894,10 +1067,12 @@ do
         end
 
         Library.GetConfigsList = function(Self, Element)
-            local List = { }
             local ReturnList = { }
-
-            List = listfiles(Library.Directory .. Library.Folders.Configs)
+            local okList, List = pcall(listfiles_fn, Library.Directory .. Library.Folders.Configs)
+            if not okList or type(List) ~= "table" then
+                Element:Refresh(ReturnList)
+                return
+            end
 
             for Index = 1, #List do
                 local File = List[Index]
@@ -994,8 +1169,22 @@ do
             ZIndexBehavior = Enum.ZIndexBehavior.Global,
             ResetOnSpawn = false
         })
-        pcall(protect_gui, Library.Holder.Instance)
-        Library.Holder.Instance.Parent = gethui()
+        local function SafeParentGui(Gui)
+            pcall(protect_gui, Gui)
+            local okHui, Target = pcall(gethui)
+            if okHui and Target then
+                local okP = pcall(function() Gui.Parent = Target end)
+                if okP and Gui.Parent then return end
+            end
+            local okCore = pcall(function() Gui.Parent = CoreGui end)
+            if okCore and Gui.Parent then return end
+            local PlayerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+            if PlayerGui then
+                pcall(function() Gui.Parent = PlayerGui end)
+            end
+        end
+
+        SafeParentGui(Library.Holder.Instance)
 
         Library.UnusedHolder = Library:Create("ScreenGui", {
             Name = "\0",
@@ -1003,8 +1192,7 @@ do
             ZIndexBehavior = Enum.ZIndexBehavior.Global,
             ResetOnSpawn = false
         })
-        pcall(protect_gui, Library.UnusedHolder.Instance)
-        Library.UnusedHolder.Instance.Parent = gethui()
+        SafeParentGui(Library.UnusedHolder.Instance)
 
         Library.WhitelistedGuis[Library.Holder.Instance] = true
         Library.WhitelistedGuis[Library.UnusedHolder.Instance] = true
@@ -2005,7 +2193,7 @@ do
                         Name = "\0",
                         Parent = Library.Holder.Instance,
                         AnchorPoint = Vector2.new(0.5, 0),
-                        Position = UDim2.new(0.5, 0, 0, 5 + GuiInset),
+                        Position = UDim2.new(0.5, 0, 0, 26 + GuiInset),
                         Size = UDim2.new(0, 0, 0, 20),
                         BorderSizePixel = 0,
                         AutomaticSize = Enum.AutomaticSize.X,
@@ -2122,6 +2310,7 @@ do
                         Size = UDim2.new(0, 0, 0, 15),
                         BackgroundTransparency = 1,
                         BorderSizePixel = 0,
+                        ZIndex = 1,
                         AutomaticSize = Enum.AutomaticSize.X
                     })
 
@@ -2134,7 +2323,7 @@ do
                         SortOrder = Enum.SortOrder.LayoutOrder
                     })
 
-                    local ResolvedLogo = Library:ResolveIcon(Watermark.Logo)
+                    local ResolvedLogo = Library:ResolveLogo(Watermark.Logo)
                     Items["Logo"] = Library:Create("ImageLabel", {
                         Name = "\0",
                         Parent = Items["TitleContent"].Instance,
@@ -2144,6 +2333,7 @@ do
                         ScaleType = Enum.ScaleType.Fit,
                         Image = ResolvedLogo or "",
                         Visible = ResolvedLogo ~= nil,
+                        ZIndex = 1,
                         LayoutOrder = 1
                     })
 
@@ -2158,6 +2348,7 @@ do
                         Size = UDim2.new(0, 0, 0, 15),
                         BorderSizePixel = 0,
                         BackgroundTransparency = 1,
+                        ZIndex = 1,
                         AutomaticSize = Enum.AutomaticSize.X,
                         LayoutOrder = 2
                     }):AddToTheme({TextColor3 = 'Text'})
@@ -2199,9 +2390,9 @@ do
                 end
 
                 function Watermark:Center()
+                    task.wait()
                     local AbsPos = Items["Watermark"].Instance.AbsolutePosition
                     Items["Watermark"].Instance.AnchorPoint = Vector2.new(0, 0)
-                    task.wait()
                     Items["Watermark"].Instance.Position = UDim2.new(0, AbsPos.X, 0, AbsPos.Y + GuiInset)
                 end
 
@@ -2210,7 +2401,7 @@ do
                 end
 
                 function Watermark:SetLogo(Logo)
-                    local Asset = Library:ResolveIcon(Logo)
+                    local Asset = Library:ResolveLogo(Logo)
                     Items["Logo"].Instance.Image = Asset or ""
                     Items["Logo"].Instance.Visible = Asset ~= nil
                 end
@@ -3221,6 +3412,9 @@ do
             end
 
             Library.Notification = function(Self, Params)
+                Params = Params or { }
+                local NotifText = tostring(Params.Name or Params.name or "")
+                local NotifTime = tonumber(Params.Time or Params.time) or 3
                 local Items = { } do
                     Items["Notification"] = Library:Create("Frame", {
                         Name = "\0",
@@ -3262,7 +3456,7 @@ do
                         TextSize = Library.FontSize,
                         Parent = Items["Notification"].Instance,
                         TextColor3 = Library.Theme["Text"],
-                        Text = Params.Name,
+                        Text = NotifText,
                         AnchorPoint = Vector2.new(0, 0.5),
                         Size = UDim2.new(0, 0, 0, 12),
                         BackgroundTransparency = 1,
@@ -3314,7 +3508,7 @@ do
 
                     Items["Notification"]:Tween({Size = UDim2.new(0, Size.X, 0, Size.Y)}, Info)
 
-                    task.delay(Params.Time + 0.1, function()
+                    task.delay(NotifTime + 0.1, function()
                         for Index, Value in Items do
                             if Value.Instance:IsA("Frame") then
                                 Value:Tween({BackgroundTransparency = 1})
@@ -3362,7 +3556,7 @@ do
                     end
 
                     Items["MainFrame"]:MakeDraggable()
-                    Items["MainFrame"]:MakeResizeable(Vector2.new(Items["MainFrame"].Instance.AbsoluteSize.X, Items["MainFrame"].Instance.AbsoluteSize.Y))
+                    Items["MainFrame"]:MakeResizeable(Vector2.new(485, 417))
 
                     Library:Create("UIStroke", {
                         Name = "\0",
@@ -3565,9 +3759,9 @@ do
                 end
 
                 function Window:Center()
+                    task.wait()
                     local AbsPos = Items["MainFrame"].Instance.AbsolutePosition
                     Items["MainFrame"].Instance.AnchorPoint = Vector2.new(0, 0)
-                    task.wait()
                     Items["MainFrame"].Instance.Position = UDim2.new(0, AbsPos.X, 0, AbsPos.Y + GuiInset)
                 end
 
@@ -4435,7 +4629,8 @@ do
                 local Page = {
                     Name = Params.Name or Params.name or "Page",
                     Icon = Params.Icon or Params.icon or nil,
-                    IconSize = Params.IconSize or Params.iconsize or 12,
+                    IconProvider = Params.IconProvider or Params.iconprovider or nil,
+                    IconSize = Params.IconSize or Params.iconsize or 13,
 
                     Window = Self,
                     ColumnsData = { },
@@ -4488,20 +4683,26 @@ do
                         SortOrder = Enum.SortOrder.LayoutOrder
                     })
 
-                    local ResolvedIcon = Library:ResolveIcon(Page.Icon)
-                    Items["Icon"] = Library:Create("ImageLabel", {
+                    Items["Icon"] = Library:Create("TextLabel", {
                         Name = "\0",
                         Parent = Items["TabContent"].Instance,
                         BackgroundTransparency = 1,
                         BorderSizePixel = 0,
-                        Size = UDim2.new(0, Page.IconSize, 0, Page.IconSize),
-                        ScaleType = Enum.ScaleType.Fit,
-                        Image = ResolvedIcon or "",
-                        ImageColor3 = Library.Theme["Inactive Text"],
-                        Visible = ResolvedIcon ~= nil,
+                        Size = UDim2.fromOffset(Page.IconSize, Page.IconSize),
+                        TextSize = Page.IconSize,
+                        Text = "",
+                        TextColor3 = Library.Theme["Inactive Text"],
+                        TextXAlignment = Enum.TextXAlignment.Center,
+                        TextYAlignment = Enum.TextYAlignment.Center,
+                        Visible = false,
                         ZIndex = 2,
                         LayoutOrder = 1
-                    }):AddToTheme({ImageColor3 = 'Inactive Text'})
+                    }):AddToTheme({TextColor3 = 'Inactive Text'})
+
+                    if Page.Icon and Page.Icon ~= "" then
+                        local Applied = Library:ApplyIcon(Items["Icon"].Instance, Page.Icon, Page.IconProvider)
+                        Items["Icon"].Instance.Visible = Applied
+                    end
 
                     Items["Text"] = Library:Create("TextLabel", {
                         Name = "\0",
@@ -4685,8 +4886,8 @@ do
                     if Old then
                         Old.Items["Text"]:ChangeItemTheme({TextColor3 = "Inactive Text"})
                         Old.Items["Text"]:Tween({TextColor3 = Library.Theme["Inactive Text"]})
-                        Old.Items["Icon"]:ChangeItemTheme({ImageColor3 = "Inactive Text"})
-                        Old.Items["Icon"]:Tween({ImageColor3 = Library.Theme["Inactive Text"]})
+                        Old.Items["Icon"]:ChangeItemTheme({TextColor3 = "Inactive Text"})
+                        Old.Items["Icon"]:Tween({TextColor3 = Library.Theme["Inactive Text"]})
 
                         Old.Items["Hide2"]:Tween({BackgroundTransparency = 0})
                         Old.Items["Hide"].Instance.Visible = false
@@ -4707,8 +4908,8 @@ do
 
                     Items["Text"]:ChangeItemTheme({TextColor3 = "Text"})
                     Items["Text"]:Tween({TextColor3 = Library.Theme.Text})
-                    Items["Icon"]:ChangeItemTheme({ImageColor3 = "Accent"})
-                    Items["Icon"]:Tween({ImageColor3 = Library.Theme.Accent})
+                    Items["Icon"]:ChangeItemTheme({TextColor3 = "Accent"})
+                    Items["Icon"]:Tween({TextColor3 = Library.Theme.Accent})
 
                     Items["Hide2"]:Tween({BackgroundTransparency = 1})
                     Items["Hide"].Instance.Visible = true
@@ -4717,6 +4918,17 @@ do
                     Items["TabContent"].Instance.Position = UDim2.new(0, 0, 0.5, 1)
 
                     Page.Window.Current = Page
+                end
+
+                function Page:SetIcon(IconName, Provider)
+                    Page.Icon = IconName
+                    if not IconName or IconName == "" then
+                        Items["Icon"].Instance.Visible = false
+                        Items["Icon"].Instance.Text = ""
+                        return
+                    end
+                    local Applied = Library:ApplyIcon(Items["Icon"].Instance, IconName, Provider or Page.IconProvider)
+                    Items["Icon"].Instance.Visible = Applied
                 end
 
                 Items["Inactive"]:Connect("MouseButton1Down", function()
@@ -7269,7 +7481,7 @@ do
                                         return
                                     end
 
-                                    writefile(ConfigsFolder .. ConfigName .. ".json", Library:GetConfig())
+                                    pcall(writefile_fn, ConfigsFolder .. ConfigName .. ".json", Library:GetConfig())
                                     Library:GetConfigsList(ConfigsDropdown)
 
                                     Library:Notification{Name = "created config succesfully", Time = 3}
@@ -7281,8 +7493,8 @@ do
                             Name = "delete",
                             Callback = function()
                                 if ConfigSelected then
-                                    if isfile(ConfigsFolder .. ConfigSelected .. ".json") then
-                                        delfile(ConfigsFolder .. ConfigSelected .. ".json")
+                                    if isfile_fn(ConfigsFolder .. ConfigSelected .. ".json") then
+                                        pcall(delfile_fn, ConfigsFolder .. ConfigSelected .. ".json")
                                         Library:GetConfigsList(ConfigsDropdown)
 
                                         Library:Notification{Name = "deleted config succesfully", Time = 3}
@@ -7295,8 +7507,8 @@ do
                             Name = "load",
                             Callback = function()
                                 if ConfigSelected then
-                                    if isfile(ConfigsFolder.. ConfigSelected .. ".json") then
-                                        local ConfigContent = readfile(ConfigsFolder.. ConfigSelected .. ".json")
+                                    if isfile_fn(ConfigsFolder.. ConfigSelected .. ".json") then
+                                        local ConfigContent = readfile_fn(ConfigsFolder.. ConfigSelected .. ".json")
                                         local Success, Error = Library:LoadConfig(ConfigContent)
 
                                         if Success then
@@ -7313,9 +7525,9 @@ do
                             Name = "save",
                             Callback = function()
                                 if ConfigSelected then
-                                    if isfile(ConfigsFolder.. ConfigSelected .. ".json") then
+                                    if isfile_fn(ConfigsFolder.. ConfigSelected .. ".json") then
                                         local Success, Error = pcall(function()
-                                            writefile(ConfigsFolder .. ConfigSelected .. ".json", Library:GetConfig())
+                                            writefile_fn(ConfigsFolder .. ConfigSelected .. ".json", Library:GetConfig())
                                         end)
 
                                         if Success then
@@ -7361,7 +7573,9 @@ do
                         })
 
                         OtherSection:Label({Name = "ui bind"}):Keybind({Flag = "uibind", Mode = "Toggle", Default = Enum.KeyCode.RightShift, Callback = function(Value)
-                            Library.MenuKeybind = Flags["uibind"].Key
+                            if Flags["uibind"] and Flags["uibind"].Key then
+                                Library.MenuKeybind = Flags["uibind"].Key
+                            end
                         end})
 
                         OtherSection:Dropdown({
@@ -7400,5 +7614,6 @@ do
     end
 end
 
-getgenv().Library = Library
+local _genv = getgenv and getgenv() or _G
+_genv.Library = Library
 return Library
