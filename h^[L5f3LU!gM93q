@@ -29,7 +29,7 @@ do
 
     local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
     LocalPlayer = cloneref(LocalPlayer)
-    local IsMobile = UserInputService.TouchEnabled or false
+    local IsMobile = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) or false
     local GuiInset = GuiService:GetGuiInset().Y
     local okMouse, RawMouse = pcall(function() return LocalPlayer:GetMouse() end)
     local Mouse = (okMouse and RawMouse) and cloneref(RawMouse) or nil
@@ -332,6 +332,176 @@ do
             Library.BoldFont = CustomFont:New("Tahoma8PTBOLD", 700, "Regular", {
                 Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/TAHOMA-8PT-BOLD-WINDOWS-XP.TTF"
             }, Enum.Font.GothamBold)
+        end
+
+        local PngCrcTable = nil
+        local function BuildCrcTable()
+            if PngCrcTable then return PngCrcTable end
+            PngCrcTable = { }
+            for i = 0, 255 do
+                local c = i
+                for _ = 1, 8 do
+                    if bit32.band(c, 1) ~= 0 then
+                        c = bit32.bxor(bit32.rshift(c, 1), 0xEDB88320)
+                    else
+                        c = bit32.rshift(c, 1)
+                    end
+                end
+                PngCrcTable[i] = c
+            end
+            return PngCrcTable
+        end
+
+        local function PngCrc32(Str)
+            local tbl = BuildCrcTable()
+            local crc = 0xFFFFFFFF
+            for i = 1, #Str do
+                local b = string.byte(Str, i)
+                crc = bit32.bxor(bit32.rshift(crc, 8), tbl[bit32.band(bit32.bxor(crc, b), 0xFF)])
+            end
+            return bit32.bxor(crc, 0xFFFFFFFF)
+        end
+
+        local function PngU32BE(N)
+            return string.char(
+                bit32.band(bit32.rshift(N, 24), 0xFF),
+                bit32.band(bit32.rshift(N, 16), 0xFF),
+                bit32.band(bit32.rshift(N, 8), 0xFF),
+                bit32.band(N, 0xFF)
+            )
+        end
+
+        local function MakePngChunk(Tag, Payload)
+            return PngU32BE(#Payload) .. Tag .. Payload .. PngU32BE(PngCrc32(Tag .. Payload))
+        end
+
+        local function EncodePngMonoAlpha(W, H, R, G, B, Alphas)
+            local rows = table.create(H)
+            local s1, s2 = 1, 0
+            for y = 0, H - 1 do
+                local line = table.create(W + 1)
+                line[1] = "\0"
+                s2 = (s2 + s1) % 65521
+                local off = y * W
+                for x = 1, W do
+                    local a = Alphas[off + x] or 0
+                    line[x + 1] = string.char(R, G, B, a)
+                    s1 = (s1 + R) % 65521; s2 = (s2 + s1) % 65521
+                    s1 = (s1 + G) % 65521; s2 = (s2 + s1) % 65521
+                    s1 = (s1 + B) % 65521; s2 = (s2 + s1) % 65521
+                    s1 = (s1 + a) % 65521; s2 = (s2 + s1) % 65521
+                end
+                rows[y + 1] = table.concat(line)
+            end
+            local raw = table.concat(rows)
+            local n = #raw
+            local zparts = { "\120\001" }
+            local pos = 1
+            while pos <= n do
+                local clen = math.min(65535, n - pos + 1)
+                local last = (pos + clen - 1 >= n) and 1 or 0
+                local nlen = bit32.band(bit32.bnot(clen), 0xFFFF)
+                tinsert(zparts, string.char(
+                    last,
+                    bit32.band(clen, 0xFF), bit32.band(bit32.rshift(clen, 8), 0xFF),
+                    bit32.band(nlen, 0xFF), bit32.band(bit32.rshift(nlen, 8), 0xFF)
+                ))
+                tinsert(zparts, raw:sub(pos, pos + clen - 1))
+                pos = pos + clen
+            end
+            tinsert(zparts, PngU32BE(bit32.bor(bit32.lshift(s2, 16), s1)))
+            local ihdr = PngU32BE(W) .. PngU32BE(H) .. "\008\006\000\000\000"
+            return "\137PNG\r\n\026\n"
+                .. MakePngChunk("IHDR", ihdr)
+                .. MakePngChunk("IDAT", table.concat(zparts))
+                .. MakePngChunk("IEND", "")
+        end
+
+        local function GetOrBuildEspGridAsset(Cells)
+            if not getcustomasset_fn then return nil end
+            Cells = clamp(floor(Cells or 12), 4, 24)
+            local FileName = "esp_grid_aa_" .. tostring(Cells) .. "_v2.png"
+            local AssetPath = Library.Directory .. Library.Folders.Assets .. "/" .. FileName
+            local Valid = false
+            if isfile_fn(AssetPath) then
+                local okR, data = pcall(readfile_fn, AssetPath)
+                if okR and IsValidImageData(data) then
+                    Valid = true
+                end
+            end
+            if not Valid then
+                local Size = 256
+                local Half = Size * 0.5
+                local CellPx = Size / Cells
+                local LineHalf = 0.85
+                local AA = 1.15
+                local Alphas = table.create(Size * Size, 0)
+                for py = 0, Size - 1 do
+                    local dy = (py + 0.5 - Half) / Half
+                    local gy = (py + 0.5) % CellPx
+                    local distY = gy < (CellPx - gy) and gy or (CellPx - gy)
+                    local row = py * Size
+                    for px = 0, Size - 1 do
+                        local dx = (px + 0.5 - Half) / Half
+                        local r = math.sqrt(dx * dx + dy * dy)
+                        if r < 0.99 then
+                            local gx = (px + 0.5) % CellPx
+                            local distX = gx < (CellPx - gx) and gx or (CellPx - gx)
+                            local dist = distX < distY and distX or distY
+                            local cov = clamp((LineHalf + AA * 0.5 - dist) / AA, 0, 1)
+                            if cov > 0 then
+                                local t = clamp((r - 0.14) / 0.84, 0, 1)
+                                local fade = 1 - (t * t * (3 - 2 * t))
+                                local a = floor(cov * fade * 175 + 0.5)
+                                if a > 0 then
+                                    Alphas[row + px + 1] = a
+                                end
+                            end
+                        end
+                    end
+                end
+                local okEnc, png = pcall(EncodePngMonoAlpha, Size, Size, 255, 255, 255, Alphas)
+                if not okEnc or not png then return nil end
+                local okW = pcall(writefile_fn, AssetPath, png)
+                if not okW then return nil end
+            end
+            local okA, assetId = pcall(getcustomasset_fn, AssetPath)
+            return okA and assetId or nil
+        end
+
+        local function GetOrBuildEspShadowAsset()
+            if not getcustomasset_fn then return nil end
+            local AssetPath = Library.Directory .. Library.Folders.Assets .. "/esp_shadow_v1.png"
+            local Valid = false
+            if isfile_fn(AssetPath) then
+                local okR, data = pcall(readfile_fn, AssetPath)
+                if okR and IsValidImageData(data) then
+                    Valid = true
+                end
+            end
+            if not Valid then
+                local Size = 64
+                local Half = Size * 0.5
+                local Alphas = table.create(Size * Size, 0)
+                for py = 0, Size - 1 do
+                    local dy = (py + 0.5 - Half) / Half
+                    local row = py * Size
+                    for px = 0, Size - 1 do
+                        local dx = (px + 0.5 - Half) / Half
+                        local r = math.sqrt(dx * dx + dy * dy)
+                        if r < 1 then
+                            local t = 1 - r
+                            Alphas[row + px + 1] = floor(t * t * 135 + 0.5)
+                        end
+                    end
+                end
+                local okEnc, png = pcall(EncodePngMonoAlpha, Size, Size, 0, 0, 0, Alphas)
+                if not okEnc or not png then return nil end
+                local okW = pcall(writefile_fn, AssetPath, png)
+                if not okW then return nil end
+            end
+            local okA, assetId = pcall(getcustomasset_fn, AssetPath)
+            return okA and assetId or nil
         end
 
         Library.LoadAsset = function(Self, FileName, Url)
@@ -2184,6 +2354,7 @@ do
                     SubName = Params.SubName or Params.subname or "",
                     Logo = Params.Logo or Params.logo or nil,
                     LogoSize = Params.LogoSize or Params.logosize or 20,
+                    LogoSpacing = Params.LogoSpacing or Params.logospacing or 7,
 
                     Items = { }
                 }
@@ -2244,8 +2415,8 @@ do
                     Library:Create("UIPadding", {
                         Name = "\0",
                         Parent = Items["Watermark"].Instance,
-                        PaddingLeft = UDim.new(0, 4),
-                        PaddingRight = UDim.new(0, 6)
+                        PaddingLeft = UDim.new(0, 6),
+                        PaddingRight = UDim.new(0, 7)
                     })
 
                     Library:Create("UIListLayout", {
@@ -2253,7 +2424,7 @@ do
                         Parent = Items["Watermark"].Instance,
                         FillDirection = Enum.FillDirection.Horizontal,
                         VerticalAlignment = Enum.VerticalAlignment.Center,
-                        Padding = UDim.new(0, 2),
+                        Padding = UDim.new(0, 0),
                         SortOrder = Enum.SortOrder.LayoutOrder
                     })
 
@@ -2264,9 +2435,20 @@ do
                         BorderSizePixel = 0,
                         Size = UDim2.new(0, Watermark.LogoSize, 0, Watermark.LogoSize),
                         ScaleType = Enum.ScaleType.Fit,
+                        ResampleMode = Enum.ResamplerMode.Default,
                         Image = ResolvedLogo or "",
                         Visible = HasLogo,
                         LayoutOrder = 1
+                    })
+
+                    Items["LogoSpacer"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Watermark"].Instance,
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        Size = UDim2.new(0, Watermark.LogoSpacing, 0, 1),
+                        Visible = HasLogo,
+                        LayoutOrder = 2
                     })
 
                     Items["Text"] = Library:Create("TextLabel", {
@@ -2281,7 +2463,7 @@ do
                         BorderSizePixel = 0,
                         BackgroundTransparency = 1,
                         AutomaticSize = Enum.AutomaticSize.X,
-                        LayoutOrder = 2
+                        LayoutOrder = 3
                     }):AddToTheme({TextColor3 = 'Text'})
 
                     Library:Create("UIStroke", {
@@ -2305,14 +2487,14 @@ do
                         BackgroundTransparency = 1,
                         AutomaticSize = Enum.AutomaticSize.X,
                         Visible = NeedsSep,
-                        LayoutOrder = 3
+                        LayoutOrder = 4
                     }):AddToTheme({TextColor3 = 'Inactive Text'})
 
                     Library:Create("UIPadding", {
                         Name = "\0",
                         Parent = Items["Separator"].Instance,
-                        PaddingLeft = UDim.new(0, 2),
-                        PaddingRight = UDim.new(0, 2)
+                        PaddingLeft = UDim.new(0, 4),
+                        PaddingRight = UDim.new(0, 4)
                     })
 
                     Library:Create("UIStroke", {
@@ -2333,7 +2515,7 @@ do
                         BackgroundTransparency = 1,
                         AutomaticSize = Enum.AutomaticSize.X,
                         Visible = HasSub,
-                        LayoutOrder = 4
+                        LayoutOrder = 5
                     }):AddToTheme({TextColor3 = 'Text'})
 
                     Library:Create("UIStroke", {
@@ -2364,8 +2546,10 @@ do
 
                 function Watermark:SetLogo(Logo)
                     local Asset = Library:ResolveLogo(Logo)
+                    local Visible = Asset ~= nil
                     Items["Logo"].Instance.Image = Asset or ""
-                    Items["Logo"].Instance.Visible = Asset ~= nil
+                    Items["Logo"].Instance.Visible = Visible
+                    Items["LogoSpacer"].Instance.Visible = Visible
                     RefreshBarSizing()
                 end
 
@@ -2373,6 +2557,13 @@ do
                     if type(Size) == "number" and Size > 0 then
                         Watermark.LogoSize = Size
                         RefreshBarSizing()
+                    end
+                end
+
+                function Watermark:SetLogoSpacing(Spacing)
+                    if type(Spacing) == "number" and Spacing >= 0 then
+                        Watermark.LogoSpacing = Spacing
+                        Items["LogoSpacer"].Instance.Size = UDim2.new(0, Spacing, 0, 1)
                     end
                 end
 
@@ -3966,6 +4157,26 @@ do
                         }):AddToTheme({Color = 'Outline 3'})
                     end
 
+                    Items["Backdrop"] = Library:Create("Frame", {
+                        Name = "\0",
+                        Parent = Items["Canvas"].Instance,
+                        Size = UDim2.new(1, 0, 1, 0),
+                        BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+                        BackgroundTransparency = 0.65,
+                        BorderSizePixel = 0,
+                        ZIndex = 0
+                    })
+
+                    local BackdropGrad = Instance.new("UIGradient")
+                    BackdropGrad.Name = "\0"
+                    BackdropGrad.Rotation = 90
+                    BackdropGrad.Transparency = NumberSequence.new({
+                        NumberSequenceKeypoint.new(0, 0.25),
+                        NumberSequenceKeypoint.new(0.55, 0.88),
+                        NumberSequenceKeypoint.new(1, 0.35)
+                    })
+                    BackdropGrad.Parent = Items["Backdrop"].Instance
+
                     Items["Viewport"] = Library:Create("ViewportFrame", {
                         Name = "\0",
                         Parent = Items["Canvas"].Instance,
@@ -3973,9 +4184,9 @@ do
                         BackgroundTransparency = 1,
                         BorderSizePixel = 0,
                         ZIndex = 1,
-                        Ambient = Color3.fromRGB(190, 190, 190),
+                        Ambient = Color3.fromRGB(152, 156, 166),
                         LightColor = Color3.fromRGB(255, 255, 255),
-                        LightDirection = Vector3.new(-1, -1, -1)
+                        LightDirection = Vector3.new(-0.35, -0.65, 0.75)
                     })
 
                     local WorldModel = Instance.new("WorldModel")
@@ -3987,52 +4198,94 @@ do
                         GridModel = Instance.new("Model")
                         GridModel.Name = "\0"
 
-                        local GridOrigin = Instance.new("Part")
-                        GridOrigin.Name = "\0"
-                        GridOrigin.Size = Vector3.new(0.05, 0.05, 0.05)
-                        GridOrigin.CFrame = CFrame.new(0, 0, 0)
-                        GridOrigin.Anchored = true
-                        GridOrigin.CanCollide = false
-                        GridOrigin.CastShadow = false
-                        GridOrigin.Transparency = 1
-                        GridOrigin.Parent = GridModel
-                        GridModel.PrimaryPart = GridOrigin
-
                         local GridStep = Params.GridStep or 1.6
                         local HalfCells = Params.GridHalfCells or 8
                         local MaxExtent = HalfCells * GridStep
-                        local SegCount = 8
-                        local SegLen = (MaxExtent * 2) / SegCount
-                        local LineThick = 0.035
-                        local LineColor = Params.GridColor or Color3.fromRGB(92, 92, 98)
+                        local LineColor = Params.GridColor or Color3.fromRGB(110, 114, 126)
 
-                        local function MakeGridBar(CX, CZ, SX, SZ)
-                            local Dist = math.sqrt(CX * CX + CZ * CZ)
-                            if Dist > MaxExtent * 1.05 then
-                                return
+                        local GridAsset = GetOrBuildEspGridAsset(HalfCells * 2)
+                        local ShadowAsset = GetOrBuildEspShadowAsset()
+
+                        if GridAsset then
+                            local FloorPlane = Instance.new("Part")
+                            FloorPlane.Name = "\0"
+                            FloorPlane.Anchored = true
+                            FloorPlane.CanCollide = false
+                            FloorPlane.CastShadow = false
+                            FloorPlane.Transparency = 1
+                            FloorPlane.Size = Vector3.new(MaxExtent * 2, 0.05, MaxExtent * 2)
+                            FloorPlane.CFrame = CFrame.new(0, -0.025, 0)
+                            FloorPlane.Parent = GridModel
+                            GridModel.PrimaryPart = FloorPlane
+
+                            local GridDecal = Instance.new("Decal")
+                            GridDecal.Name = "\0"
+                            GridDecal.Face = Enum.NormalId.Top
+                            GridDecal.Texture = GridAsset
+                            GridDecal.Color3 = LineColor
+                            GridDecal.Transparency = 0
+                            GridDecal.Parent = FloorPlane
+
+                            if ShadowAsset then
+                                local ShadowPlane = Instance.new("Part")
+                                ShadowPlane.Name = "\0"
+                                ShadowPlane.Anchored = true
+                                ShadowPlane.CanCollide = false
+                                ShadowPlane.CastShadow = false
+                                ShadowPlane.Transparency = 1
+                                ShadowPlane.Size = Vector3.new(5.2, 0.05, 5.2)
+                                ShadowPlane.CFrame = CFrame.new(0, -0.02, 0)
+                                ShadowPlane.Parent = GridModel
+
+                                local ShadowDecal = Instance.new("Decal")
+                                ShadowDecal.Name = "\0"
+                                ShadowDecal.Face = Enum.NormalId.Top
+                                ShadowDecal.Texture = ShadowAsset
+                                ShadowDecal.Transparency = 0.25
+                                ShadowDecal.Parent = ShadowPlane
                             end
-                            local t = clamp(Dist / MaxExtent, 0, 1)
-                            local Bar = Instance.new("Part")
-                            Bar.Name = "\0"
-                            Bar.Anchored = true
-                            Bar.CanCollide = false
-                            Bar.CastShadow = false
-                            Bar.TopSurface = Enum.SurfaceType.Smooth
-                            Bar.BottomSurface = Enum.SurfaceType.Smooth
-                            Bar.Material = Enum.Material.SmoothPlastic
-                            Bar.Color = LineColor
-                            Bar.Transparency = 0.42 + (t * t) * 0.55
-                            Bar.Size = Vector3.new(SX, 0.015, SZ)
-                            Bar.CFrame = CFrame.new(CX, 0, CZ)
-                            Bar.Parent = GridModel
-                        end
+                        else
+                            local GridOrigin = Instance.new("Part")
+                            GridOrigin.Name = "\0"
+                            GridOrigin.Size = Vector3.new(0.05, 0.05, 0.05)
+                            GridOrigin.CFrame = CFrame.new(0, 0, 0)
+                            GridOrigin.Anchored = true
+                            GridOrigin.CanCollide = false
+                            GridOrigin.CastShadow = false
+                            GridOrigin.Transparency = 1
+                            GridOrigin.Parent = GridModel
+                            GridModel.PrimaryPart = GridOrigin
 
-                        for i = -HalfCells, HalfCells do
-                            local Coord = i * GridStep
-                            for s = 0, SegCount - 1 do
-                                local Mid = -MaxExtent + (s + 0.5) * SegLen
-                                MakeGridBar(Mid, Coord, SegLen, LineThick)
-                                MakeGridBar(Coord, Mid, LineThick, SegLen)
+                            local SegCount = 6
+                            local SegLen = (MaxExtent * 2) / SegCount
+                            local LineThick = 0.065
+
+                            local function MakeGridBar(CX, CZ, SX, SZ)
+                                local Dist = math.sqrt(CX * CX + CZ * CZ)
+                                if Dist > MaxExtent * 1.05 then return end
+                                local t = clamp(Dist / MaxExtent, 0, 1)
+                                local Bar = Instance.new("Part")
+                                Bar.Name = "\0"
+                                Bar.Anchored = true
+                                Bar.CanCollide = false
+                                Bar.CastShadow = false
+                                Bar.TopSurface = Enum.SurfaceType.Smooth
+                                Bar.BottomSurface = Enum.SurfaceType.Smooth
+                                Bar.Material = Enum.Material.SmoothPlastic
+                                Bar.Color = LineColor
+                                Bar.Transparency = 0.5 + (t * t) * 0.48
+                                Bar.Size = Vector3.new(SX, 0.02, SZ)
+                                Bar.CFrame = CFrame.new(CX, 0, CZ)
+                                Bar.Parent = GridModel
+                            end
+
+                            for i = -HalfCells, HalfCells do
+                                local Coord = i * GridStep
+                                for s = 0, SegCount - 1 do
+                                    local Mid = -MaxExtent + (s + 0.5) * SegLen
+                                    MakeGridBar(Mid, Coord, SegLen, LineThick)
+                                    MakeGridBar(Coord, Mid, LineThick, SegLen)
+                                end
                             end
                         end
 
@@ -4041,7 +4294,7 @@ do
 
                     local Camera = Instance.new("Camera")
                     Camera.Name = "\0"
-                    Camera.FieldOfView = 35
+                    Camera.FieldOfView = 30
                     pcall(function()
                         Camera.FieldOfViewMode = Enum.FieldOfViewMode.Vertical
                     end)
@@ -4051,7 +4304,7 @@ do
                     if GridModel then
                         GridModel:PivotTo(CFrame.new(0, -RigSize.Y * 0.5 - 0.02, 0))
                     end
-                    Camera.CFrame = CFrame.new(Vector3.new(0, CamDist * 0.27, -CamDist), Vector3.new(0, -0.15, 0))
+                    Camera.CFrame = CFrame.new(Vector3.new(0, CamDist * 0.25, -CamDist), Vector3.new(0, -0.12, 0))
                     Camera.Parent = Items["Viewport"].Instance
                     Items["Viewport"].Instance.CurrentCamera = Camera
 
@@ -4373,7 +4626,7 @@ do
                     end
 
                     local HalfH = tan(rad(Camera.FieldOfView * 0.5))
-                    local LookTarget = Vector3_new(0, -0.15, 0)
+                    local LookTarget = Vector3_new(0, -0.12, 0)
                     local LastVpW, LastVpH, LastYaw, LastRigY = -1, -1, -999, -1
 
                     local function UpdateCameraAndBox(Force)
@@ -4393,15 +4646,17 @@ do
                         local Aspect = vpW / vpH
                         local HalfW = HalfH * Aspect
 
-                        local DistY = (RigSize.Y / 0.58) / (2 * HalfH) + (RigSize.Z * 0.5)
-                        local DistX = (RigSize.X / 0.58) / (2 * HalfW) + (RigSize.Z * 0.5)
+                        local DistY = (RigSize.Y / 0.67) / (2 * HalfH) + (RigSize.Z * 0.5)
+                        local DistX = (RigSize.X / 0.67) / (2 * HalfW) + (RigSize.Z * 0.5)
                         CamDist = max(DistY, DistX)
 
                         local CamCF = CFrame_new(
-                            Vector3_new(sin(RigYaw) * CamDist, CamDist * 0.27, cos(RigYaw) * CamDist),
+                            Vector3_new(sin(RigYaw) * CamDist, CamDist * 0.25, cos(RigYaw) * CamDist),
                             LookTarget
                         )
                         Camera.CFrame = CamCF
+                        local KeyDir = CamCF:VectorToWorldSpace(Vector3_new(-0.35, -0.55, -0.76)).Unit
+                        Items["Viewport"].Instance.LightDirection = KeyDir
 
                         local hx, hy, hz = RigSize.X * 0.5, RigSize.Y * 0.5, RigSize.Z * 0.5
                         local minX, minY = huge, huge
