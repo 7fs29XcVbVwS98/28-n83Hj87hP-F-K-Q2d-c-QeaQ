@@ -2181,25 +2181,24 @@ do
 
                 local Watermark = {
                     Name = Params.Name or Params.name or "Watermark",
-                    SubName = Params.SubName or Params.subname or "SubName",
+                    SubName = Params.SubName or Params.subname or "",
                     Logo = Params.Logo or Params.logo or nil,
-                    LogoSize = Params.LogoSize or Params.logosize or 24,
+                    LogoSize = Params.LogoSize or Params.logosize or 20,
 
                     Items = { }
                 }
 
                 local ResolvedLogo = Library:ResolveLogo(Watermark.Logo)
                 local HasLogo = ResolvedLogo ~= nil
-                local TitleHeight = HasLogo and math.max(21, Watermark.LogoSize + 6) or 21
-                local TitleContentHeight = HasLogo and math.max(15, Watermark.LogoSize) or 15
+                local BarHeight = HasLogo and math.max(22, Watermark.LogoSize + 4) or 22
 
                 local Items = { } do
                     Items["Watermark"] = Library:Create("Frame", {
                         Name = "\0",
                         Parent = Library.Holder.Instance,
                         AnchorPoint = Vector2.new(0.5, 0),
-                        Position = UDim2.new(0.5, 0, 0, math.max(26, TitleHeight + 8) + GuiInset),
-                        Size = UDim2.new(0, 0, 0, 20),
+                        Position = UDim2.new(0.5, 0, 0, 8 + GuiInset),
+                        Size = UDim2.new(0, 0, 0, BarHeight),
                         BorderSizePixel = 0,
                         AutomaticSize = Enum.AutomaticSize.X,
                         BackgroundColor3 = Library.Theme["Background"]
@@ -2242,102 +2241,31 @@ do
                         BorderOffset = UDim.new(0, 3)
                     }):AddToTheme({Color = 'Outline 4'})
 
-                    Items["Title"] = Library:Create("Frame", {
-                        Name = "\0",
-                        Parent = Items["Watermark"].Instance,
-                        AnchorPoint = Vector2.new(0, 1),
-                        BorderSizePixel = 0,
-                        Position = UDim2.new(0, -10, 0, 0),
-                        Size = UDim2.new(0, 0, 0, TitleHeight),
-                        ZIndex = -1,
-                        AutomaticSize = Enum.AutomaticSize.X,
-                        BackgroundColor3 = Library.Theme["Inline"]
-                    }):AddToTheme({BackgroundColor3 = 'Inline'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["Title"].Instance,
-                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                        LineJoinMode = Enum.LineJoinMode.Miter,
-                        Color = Library.Theme["Outline 1"]
-                    }):AddToTheme({Color = 'Outline 1'})
-
-                    Library:Create("UIStroke", {
-                        Name = "\0",
-                        Parent = Items["Title"].Instance,
-                        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-                        LineJoinMode = Enum.LineJoinMode.Miter,
-                        Color = Library.Theme["Outline 3"],
-                        BorderOffset = UDim.new(0, 1)
-                    }):AddToTheme({Color = 'Outline 3'})
-
-                    Items["_"] = Library:Create("Frame", {
-                        Name = "\0",
-                        Parent = Items["Title"].Instance,
-                        AnchorPoint = Vector2.new(0, 1),
-                        Position = UDim2.new(0, -8, 1, -2),
-                        Size = UDim2.new(1, 16, 0, 2),
-                        BorderSizePixel = 0,
-                        BackgroundColor3 = Library.Theme["Inline"]
-                    }):AddToTheme({BackgroundColor3 = 'Inline'})
-
-                    Library:Create("Frame", {
-                        Name = "\0",
-                        Parent = Items["_"].Instance,
-                        Position = UDim2.new(0, -1, 0, 0),
-                        Size = UDim2.new(0, 1, 0, 1),
-                        BorderSizePixel = 0,
-                        BackgroundColor3 = Library.Theme["Outline 1"]
-                    }):AddToTheme({BackgroundColor3 = 'Outline 1'})
-
-                    Library:Create("Frame", {
-                        Name = "\0",
-                        Parent = Items["_"].Instance,
-                        AnchorPoint = Vector2.new(1, 0),
-                        Position = UDim2.new(1, 1, 0, 0),
-                        Size = UDim2.new(0, 1, 0, 1),
-                        BorderSizePixel = 0,
-                        BackgroundColor3 = Library.Theme["Outline 1"]
-                    }):AddToTheme({BackgroundColor3 = 'Outline 1'})
-
                     Library:Create("UIPadding", {
                         Name = "\0",
-                        Parent = Items["Title"].Instance,
-                        PaddingRight = UDim.new(0, 8),
-                        PaddingLeft = UDim.new(0, 8)
-                    })
-
-                    Items["TitleContent"] = Library:Create("Frame", {
-                        Name = "\0",
-                        Parent = Items["Title"].Instance,
-                        AnchorPoint = Vector2.new(0, 0.5),
-                        Position = UDim2.new(0, 0, 0.5, -1),
-                        Size = UDim2.new(0, 0, 0, TitleContentHeight),
-                        BackgroundTransparency = 1,
-                        BorderSizePixel = 0,
-                        ZIndex = 1,
-                        AutomaticSize = Enum.AutomaticSize.X
+                        Parent = Items["Watermark"].Instance,
+                        PaddingLeft = UDim.new(0, 4),
+                        PaddingRight = UDim.new(0, 6)
                     })
 
                     Library:Create("UIListLayout", {
                         Name = "\0",
-                        Parent = Items["TitleContent"].Instance,
+                        Parent = Items["Watermark"].Instance,
                         FillDirection = Enum.FillDirection.Horizontal,
                         VerticalAlignment = Enum.VerticalAlignment.Center,
-                        Padding = UDim.new(0, 6),
+                        Padding = UDim.new(0, 2),
                         SortOrder = Enum.SortOrder.LayoutOrder
                     })
 
                     Items["Logo"] = Library:Create("ImageLabel", {
                         Name = "\0",
-                        Parent = Items["TitleContent"].Instance,
+                        Parent = Items["Watermark"].Instance,
                         BackgroundTransparency = 1,
                         BorderSizePixel = 0,
                         Size = UDim2.new(0, Watermark.LogoSize, 0, Watermark.LogoSize),
                         ScaleType = Enum.ScaleType.Fit,
                         Image = ResolvedLogo or "",
                         Visible = HasLogo,
-                        ZIndex = 1,
                         LayoutOrder = 1
                     })
 
@@ -2345,14 +2273,13 @@ do
                         Name = "\0",
                         FontFace = Library.BoldFont,
                         TextSize = Library.FontSize,
-                        Parent = Items["TitleContent"].Instance,
+                        Parent = Items["Watermark"].Instance,
                         RichText = true,
                         TextColor3 = Library.Theme["Text"],
                         Text = Watermark.Name,
                         Size = UDim2.new(0, 0, 0, 15),
                         BorderSizePixel = 0,
                         BackgroundTransparency = 1,
-                        ZIndex = 1,
                         AutomaticSize = Enum.AutomaticSize.X,
                         LayoutOrder = 2
                     }):AddToTheme({TextColor3 = 'Text'})
@@ -2362,6 +2289,37 @@ do
                         Parent = Items["Text"].Instance
                     })
 
+                    local SubStr = tostring(Watermark.SubName or "")
+                    local HasSub = SubStr ~= ""
+                    local NeedsSep = HasSub and SubStr:match("^%s*|") == nil
+
+                    Items["Separator"] = Library:Create("TextLabel", {
+                        Name = "\0",
+                        FontFace = Library.Font,
+                        TextSize = Library.FontSize,
+                        Parent = Items["Watermark"].Instance,
+                        TextColor3 = Library.Theme["Inactive Text"],
+                        Text = "|",
+                        Size = UDim2.new(0, 0, 0, 15),
+                        BorderSizePixel = 0,
+                        BackgroundTransparency = 1,
+                        AutomaticSize = Enum.AutomaticSize.X,
+                        Visible = NeedsSep,
+                        LayoutOrder = 3
+                    }):AddToTheme({TextColor3 = 'Inactive Text'})
+
+                    Library:Create("UIPadding", {
+                        Name = "\0",
+                        Parent = Items["Separator"].Instance,
+                        PaddingLeft = UDim.new(0, 2),
+                        PaddingRight = UDim.new(0, 2)
+                    })
+
+                    Library:Create("UIStroke", {
+                        Name = "\0",
+                        Parent = Items["Separator"].Instance
+                    })
+
                     Items["SubText"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.Font,
@@ -2369,25 +2327,18 @@ do
                         Parent = Items["Watermark"].Instance,
                         RichText = true,
                         TextColor3 = Library.Theme["Text"],
-                        Text = Watermark.SubName,
+                        Text = SubStr,
                         Size = UDim2.new(0, 0, 0, 15),
-                        AnchorPoint = Vector2.new(0, 0.5),
                         BorderSizePixel = 0,
                         BackgroundTransparency = 1,
-                        Position = UDim2.new(0, 0, 0.5, 0),
-                        AutomaticSize = Enum.AutomaticSize.X
+                        AutomaticSize = Enum.AutomaticSize.X,
+                        Visible = HasSub,
+                        LayoutOrder = 4
                     }):AddToTheme({TextColor3 = 'Text'})
 
                     Library:Create("UIStroke", {
                         Name = "\0",
                         Parent = Items["SubText"].Instance
-                    })
-
-                    Library:Create("UIPadding", {
-                        Name = "\0",
-                        Parent = Items["Watermark"].Instance,
-                        PaddingRight = UDim.new(0, 8),
-                        PaddingLeft = UDim.new(0, 8)
                     })
 
                     Watermark.Items = Items
@@ -2404,12 +2355,10 @@ do
                     Items["Text"].Instance.Text = tostring(Text)
                 end
 
-                local function RefreshTitleSizing()
+                local function RefreshBarSizing()
                     local LogoVisible = Items["Logo"].Instance.Visible
-                    local H = LogoVisible and math.max(21, Watermark.LogoSize + 6) or 21
-                    local CH = LogoVisible and math.max(15, Watermark.LogoSize) or 15
-                    Items["Title"].Instance.Size = UDim2.new(0, 0, 0, H)
-                    Items["TitleContent"].Instance.Size = UDim2.new(0, 0, 0, CH)
+                    local H = LogoVisible and math.max(22, Watermark.LogoSize + 4) or 22
+                    Items["Watermark"].Instance.Size = UDim2.new(0, 0, 0, H)
                     Items["Logo"].Instance.Size = UDim2.new(0, Watermark.LogoSize, 0, Watermark.LogoSize)
                 end
 
@@ -2417,22 +2366,26 @@ do
                     local Asset = Library:ResolveLogo(Logo)
                     Items["Logo"].Instance.Image = Asset or ""
                     Items["Logo"].Instance.Visible = Asset ~= nil
-                    RefreshTitleSizing()
+                    RefreshBarSizing()
                 end
 
                 function Watermark:SetLogoSize(Size)
                     if type(Size) == "number" and Size > 0 then
                         Watermark.LogoSize = Size
-                        RefreshTitleSizing()
+                        RefreshBarSizing()
                     end
                 end
 
                 function Watermark:SetSubText(Text)
-                    Items["SubText"].Instance.Text = tostring(Text)
+                    local Str = tostring(Text or "")
+                    local Has = Str ~= ""
+                    Items["SubText"].Instance.Text = Str
+                    Items["SubText"].Instance.Visible = Has
+                    Items["Separator"].Instance.Visible = Has and Str:match("^%s*|") == nil
                 end
 
                 function Watermark:SetVisibility(Bool)
-                Items["Watermark"].Instance.Visible = Bool
+                    Items["Watermark"].Instance.Visible = Bool
                 end
 
                 Watermark:Center()
