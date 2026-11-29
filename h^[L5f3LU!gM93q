@@ -2183,17 +2183,22 @@ do
                     Name = Params.Name or Params.name or "Watermark",
                     SubName = Params.SubName or Params.subname or "SubName",
                     Logo = Params.Logo or Params.logo or nil,
-                    LogoSize = Params.LogoSize or Params.logosize or 13,
+                    LogoSize = Params.LogoSize or Params.logosize or 24,
 
                     Items = { }
                 }
+
+                local ResolvedLogo = Library:ResolveLogo(Watermark.Logo)
+                local HasLogo = ResolvedLogo ~= nil
+                local TitleHeight = HasLogo and math.max(21, Watermark.LogoSize + 6) or 21
+                local TitleContentHeight = HasLogo and math.max(15, Watermark.LogoSize) or 15
 
                 local Items = { } do
                     Items["Watermark"] = Library:Create("Frame", {
                         Name = "\0",
                         Parent = Library.Holder.Instance,
                         AnchorPoint = Vector2.new(0.5, 0),
-                        Position = UDim2.new(0.5, 0, 0, 26 + GuiInset),
+                        Position = UDim2.new(0.5, 0, 0, math.max(26, TitleHeight + 8) + GuiInset),
                         Size = UDim2.new(0, 0, 0, 20),
                         BorderSizePixel = 0,
                         AutomaticSize = Enum.AutomaticSize.X,
@@ -2243,7 +2248,7 @@ do
                         AnchorPoint = Vector2.new(0, 1),
                         BorderSizePixel = 0,
                         Position = UDim2.new(0, -10, 0, 0),
-                        Size = UDim2.new(0, 0, 0, 21),
+                        Size = UDim2.new(0, 0, 0, TitleHeight),
                         ZIndex = -1,
                         AutomaticSize = Enum.AutomaticSize.X,
                         BackgroundColor3 = Library.Theme["Inline"]
@@ -2306,8 +2311,8 @@ do
                         Name = "\0",
                         Parent = Items["Title"].Instance,
                         AnchorPoint = Vector2.new(0, 0.5),
-                        Position = UDim2.new(0, 0, 0.5, -2),
-                        Size = UDim2.new(0, 0, 0, 15),
+                        Position = UDim2.new(0, 0, 0.5, -1),
+                        Size = UDim2.new(0, 0, 0, TitleContentHeight),
                         BackgroundTransparency = 1,
                         BorderSizePixel = 0,
                         ZIndex = 1,
@@ -2319,11 +2324,10 @@ do
                         Parent = Items["TitleContent"].Instance,
                         FillDirection = Enum.FillDirection.Horizontal,
                         VerticalAlignment = Enum.VerticalAlignment.Center,
-                        Padding = UDim.new(0, 5),
+                        Padding = UDim.new(0, 6),
                         SortOrder = Enum.SortOrder.LayoutOrder
                     })
 
-                    local ResolvedLogo = Library:ResolveLogo(Watermark.Logo)
                     Items["Logo"] = Library:Create("ImageLabel", {
                         Name = "\0",
                         Parent = Items["TitleContent"].Instance,
@@ -2332,7 +2336,7 @@ do
                         Size = UDim2.new(0, Watermark.LogoSize, 0, Watermark.LogoSize),
                         ScaleType = Enum.ScaleType.Fit,
                         Image = ResolvedLogo or "",
-                        Visible = ResolvedLogo ~= nil,
+                        Visible = HasLogo,
                         ZIndex = 1,
                         LayoutOrder = 1
                     })
@@ -2400,10 +2404,27 @@ do
                     Items["Text"].Instance.Text = tostring(Text)
                 end
 
+                local function RefreshTitleSizing()
+                    local LogoVisible = Items["Logo"].Instance.Visible
+                    local H = LogoVisible and math.max(21, Watermark.LogoSize + 6) or 21
+                    local CH = LogoVisible and math.max(15, Watermark.LogoSize) or 15
+                    Items["Title"].Instance.Size = UDim2.new(0, 0, 0, H)
+                    Items["TitleContent"].Instance.Size = UDim2.new(0, 0, 0, CH)
+                    Items["Logo"].Instance.Size = UDim2.new(0, Watermark.LogoSize, 0, Watermark.LogoSize)
+                end
+
                 function Watermark:SetLogo(Logo)
                     local Asset = Library:ResolveLogo(Logo)
                     Items["Logo"].Instance.Image = Asset or ""
                     Items["Logo"].Instance.Visible = Asset ~= nil
+                    RefreshTitleSizing()
+                end
+
+                function Watermark:SetLogoSize(Size)
+                    if type(Size) == "number" and Size > 0 then
+                        Watermark.LogoSize = Size
+                        RefreshTitleSizing()
+                    end
                 end
 
                 function Watermark:SetSubText(Text)
@@ -4008,6 +4029,63 @@ do
                     WorldModel.Name = "\0"
                     WorldModel.Parent = Items["Viewport"].Instance
 
+                    local GridModel = nil
+                    if Params.ShowGrid ~= false then
+                        GridModel = Instance.new("Model")
+                        GridModel.Name = "\0"
+
+                        local GridOrigin = Instance.new("Part")
+                        GridOrigin.Name = "\0"
+                        GridOrigin.Size = Vector3.new(0.05, 0.05, 0.05)
+                        GridOrigin.CFrame = CFrame.new(0, 0, 0)
+                        GridOrigin.Anchored = true
+                        GridOrigin.CanCollide = false
+                        GridOrigin.CastShadow = false
+                        GridOrigin.Transparency = 1
+                        GridOrigin.Parent = GridModel
+                        GridModel.PrimaryPart = GridOrigin
+
+                        local GridStep = Params.GridStep or 1.6
+                        local HalfCells = Params.GridHalfCells or 8
+                        local MaxExtent = HalfCells * GridStep
+                        local SegCount = 8
+                        local SegLen = (MaxExtent * 2) / SegCount
+                        local LineThick = 0.035
+                        local LineColor = Params.GridColor or Color3.fromRGB(92, 92, 98)
+
+                        local function MakeGridBar(CX, CZ, SX, SZ)
+                            local Dist = math.sqrt(CX * CX + CZ * CZ)
+                            if Dist > MaxExtent * 1.05 then
+                                return
+                            end
+                            local t = clamp(Dist / MaxExtent, 0, 1)
+                            local Bar = Instance.new("Part")
+                            Bar.Name = "\0"
+                            Bar.Anchored = true
+                            Bar.CanCollide = false
+                            Bar.CastShadow = false
+                            Bar.TopSurface = Enum.SurfaceType.Smooth
+                            Bar.BottomSurface = Enum.SurfaceType.Smooth
+                            Bar.Material = Enum.Material.SmoothPlastic
+                            Bar.Color = LineColor
+                            Bar.Transparency = 0.42 + (t * t) * 0.55
+                            Bar.Size = Vector3.new(SX, 0.015, SZ)
+                            Bar.CFrame = CFrame.new(CX, 0, CZ)
+                            Bar.Parent = GridModel
+                        end
+
+                        for i = -HalfCells, HalfCells do
+                            local Coord = i * GridStep
+                            for s = 0, SegCount - 1 do
+                                local Mid = -MaxExtent + (s + 0.5) * SegLen
+                                MakeGridBar(Mid, Coord, SegLen, LineThick)
+                                MakeGridBar(Coord, Mid, LineThick, SegLen)
+                            end
+                        end
+
+                        GridModel.Parent = WorldModel
+                    end
+
                     local Camera = Instance.new("Camera")
                     Camera.Name = "\0"
                     Camera.FieldOfView = 35
@@ -4017,7 +4095,10 @@ do
                     local CamDist = 14
                     local RigYaw = math.pi
                     local RigSize = Vector3.new(4, 5, 1)
-                    Camera.CFrame = CFrame.new(Vector3.new(0, 0, -CamDist), Vector3.new(0, 0, 0))
+                    if GridModel then
+                        GridModel:PivotTo(CFrame.new(0, -RigSize.Y * 0.5 - 0.02, 0))
+                    end
+                    Camera.CFrame = CFrame.new(Vector3.new(0, CamDist * 0.27, -CamDist), Vector3.new(0, -0.15, 0))
                     Camera.Parent = Items["Viewport"].Instance
                     Items["Viewport"].Instance.CurrentCamera = Camera
 
@@ -4339,7 +4420,7 @@ do
                     end
 
                     local HalfH = tan(rad(Camera.FieldOfView * 0.5))
-                    local ZeroVec = Vector3_new(0, 0, 0)
+                    local LookTarget = Vector3_new(0, -0.15, 0)
                     local LastVpW, LastVpH, LastYaw, LastRigY = -1, -1, -999, -1
 
                     local function UpdateCameraAndBox(Force)
@@ -4364,8 +4445,8 @@ do
                         CamDist = max(DistY, DistX)
 
                         local CamCF = CFrame_new(
-                            Vector3_new(sin(RigYaw) * CamDist, 0, cos(RigYaw) * CamDist),
-                            ZeroVec
+                            Vector3_new(sin(RigYaw) * CamDist, CamDist * 0.27, cos(RigYaw) * CamDist),
+                            LookTarget
                         )
                         Camera.CFrame = CamCF
 
@@ -4401,7 +4482,7 @@ do
                         end
                     end
 
-                    local PreviewUserId = Params.UserId or 1
+                    local PreviewUserId = Params.UserId or 2
                     Library:Thread(function()
                         local Success, CharacterModel = pcall(function()
                             return Players:CreateHumanoidModelFromUserId(PreviewUserId)
@@ -4428,6 +4509,9 @@ do
                             local Offset = Vector3.new(0, 0, 0) - CF.Position
                             CharacterModel:PivotTo(CharacterModel:GetPivot() + Offset)
                             RigSize = Size
+                            if GridModel then
+                                GridModel:PivotTo(CFrame.new(0, -RigSize.Y * 0.5 - 0.02, 0))
+                            end
                             UpdateCameraAndBox(true)
                             Preview:RefreshLayout()
                         end
